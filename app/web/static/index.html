@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OCP Agent — Dev UI (Phase 6)</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #1a2029;
+    --panel2: #141a22;
+    --border: #2a3441;
+    --text: #d6dee8;
+    --muted: #7d8a99;
+    --accent: #4f9cf9;
+    --green: #3fb950;
+    --red: #f85149;
+    --amber: #d29922;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    padding: 12px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 14px; background: var(--panel2);
+  }
+  header h1 { font-size: 15px; font-weight: 600; }
+  header .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 10px;
+    background: #1f3a5f; color: var(--accent); border: 1px solid #2c5282;
+  }
+  header .thread {
+    margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+  }
+  header .thread input {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 5px 8px; border-radius: 6px; font-size: 12px; width: 200px;
+  }
+  header button.small {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    padding: 5px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
+  }
+  header button.small:hover { color: var(--text); border-color: var(--accent); }
+
+  main { flex: 1; display: grid; grid-template-columns: 1fr 420px; min-height: 0; }
+
+  /* ---- Chat panel ---- */
+  .chat { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; }
+  .messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 75%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+  .msg.user { align-self: flex-end; background: #1f3a5f; border: 1px solid #2c5282; }
+  .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
+  .msg.clarify { border-color: var(--amber); background: #211b0e; }
+  .msg .meta { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+  .msg.progress .steps { display: flex; flex-wrap: wrap; gap: 6px; }
+  .step {
+    font-size: 11px; font-family: Consolas, monospace; padding: 2px 8px;
+    border-radius: 8px; border: 1px solid var(--border); color: var(--muted);
+  }
+  .step.think { color: var(--amber); border-color: #4d3d14; }
+  .step.tool { color: var(--accent); border-color: #2c5282; }
+  .step.ok { color: var(--green); border-color: #1f4d2e; }
+  .step.err { color: var(--red); border-color: #5c2326; }
+  .hint {
+    margin: 20px auto; color: var(--muted); font-size: 13px; text-align: center; line-height: 1.7;
+  }
+  .hint code { background: var(--panel); padding: 1px 6px; border-radius: 4px; color: var(--accent); }
+  .composer { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--panel2); }
+  .composer input {
+    flex: 1; background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 10px 14px; border-radius: 8px; font-size: 14px;
+  }
+  .composer input:focus { outline: none; border-color: var(--accent); }
+  .composer button {
+    background: var(--accent); color: #fff; border: none; padding: 10px 22px;
+    border-radius: 8px; font-size: 14px; cursor: pointer; font-weight: 600;
+  }
+  .composer button:disabled { opacity: 0.5; cursor: default; }
+
+  /* ---- Right panel ---- */
+  .side { display: flex; flex-direction: column; min-height: 0; background: var(--panel2); }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .tabs button {
+    flex: 1; background: none; border: none; color: var(--muted); padding: 10px;
+    font-size: 13px; cursor: pointer; border-bottom: 2px solid transparent;
+  }
+  .tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab-body { flex: 1; overflow-y: auto; padding: 14px; font-size: 12px; min-height: 0; }
+  .tab-body pre {
+    white-space: pre-wrap; word-break: break-word; font-family: Consolas, monospace;
+    font-size: 11.5px; line-height: 1.5; color: var(--text);
+  }
+  .kv { display: flex; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--border); }
+  .kv .k { color: var(--muted); width: 130px; flex-shrink: 0; }
+  .tool-row { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; background: var(--panel); }
+  .tool-row .name { font-family: Consolas, monospace; color: var(--accent); font-size: 12px; }
+  .tool-row .desc { color: var(--muted); margin-top: 3px; }
+  .pill { font-size: 10px; padding: 1px 7px; border-radius: 8px; margin-left: 6px; }
+  .pill.ok { background: #12261a; color: var(--green); border: 1px solid #1f4d2e; }
+  .pill.deny { background: #2d1517; color: var(--red); border: 1px solid #5c2326; }
+
+  .test-controls { display: flex; gap: 8px; margin-bottom: 12px; }
+  .test-controls button {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 8px 14px; border-radius: 8px; font-size: 12px; cursor: pointer;
+  }
+  .test-controls button:hover { border-color: var(--accent); }
+  .test-status { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+  .test-status.pass { color: var(--green); }
+  .test-status.fail { color: var(--red); }
+  .test-status.running { color: var(--amber); }
+  .test-output {
+    background: #0a0e13; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px; max-height: none;
+  }
+  .test-output .line-pass { color: var(--green); }
+  .test-output .line-fail { color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1>OCP Agent</h1>
+  <span class="badge" id="modeBadge">loading…</span>
+  <div class="thread">
+    <span>thread</span>
+    <input id="threadId" value="anonymous:ui-demo" />
+    <button class="small" id="newThread">new thread</button>
+  </div>
+</header>
+
+<main>
+  <section class="chat">
+    <div class="messages" id="messages">
+      <div class="hint" id="hint">Loading agent info…</div>
+    </div>
+    <div class="composer">
+      <input id="input" placeholder='Try "add 5 3" …' autofocus />
+      <button id="send">Send</button>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="tabs">
+      <button data-tab="state" class="active">State</button>
+      <button data-tab="tools">Tools</button>
+      <button data-tab="tests">Tests</button>
+    </div>
+
+    <div class="tab-body" id="tab-state">
+      <div id="stateSummary" style="margin-bottom:10px"></div>
+      <pre id="stateJson">Send a message to load session state.</pre>
+    </div>
+
+    <div class="tab-body" id="tab-tools" style="display:none">
+      <div id="toolsList">Loading…</div>
+    </div>
+
+    <div class="tab-body" id="tab-tests" style="display:none">
+      <div class="test-controls">
+        <button data-suite="all">Run all</button>
+        <button data-suite="phase01">Phase 1</button>
+        <button data-suite="phase05">Phase 5</button>
+        <button data-suite="phase06">Phase 6</button>
+        <button data-suite="phase07">Phase 7</button>
+      </div>
+      <div class="test-status" id="testStatus"></div>
+      <div class="test-output" style="display:none" id="testOutput"><pre id="testPre"></pre></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+// ---------- mode info ----------
+(async () => {
+  try {
+    const info = await (await fetch("/api/info")).json();
+    if (info.mode === "llm") {
+      const ocp = info.providers && info.providers.includes("ocp-mcp");
+      $("modeBadge").textContent = ocp
+        ? "Phase 7 — OCP MCP + LLM + SSE"
+        : "Phase 6 — LLM: " + info.model + " + SSE streaming";
+      $("hint").innerHTML = ocp
+        ? 'OCP mode — ask cluster questions in natural language.<br/>' +
+          'Try: <code>which pod has failed in app-backend?</code> then <code>what is the memory request for this pod?</code><br/>' +
+          'Requires openshift-mcp-server at <code>' + (info.mcp_server_url || "MCP_SERVER_URL") + '</code>.'
+        : 'LLM mode is on — ask in natural language.<br/>' +
+          'Try a memory conversation: <code>what is 5 plus 3?</code> then <code>subtract 2 from that</code><br/>' +
+          'Ambiguity test: <code>add 1 to the other result</code> after two math results.';
+      $("input").placeholder = 'Try "what is 5 plus 3?" …';
+    } else {
+      $("modeBadge").textContent = "Phase 2 fallback — no API key (deterministic)";
+      $("hint").innerHTML =
+        'No LLM key configured — running the deterministic Phase 2 graph.<br/>' +
+        'Try: <code>add 5 3</code> &nbsp; <code>subtract 10 4</code> &nbsp; <code>7 + 2</code><br/>' +
+        'Set <code>OPENAI_API_KEY</code> in <code>.env</code> and restart to enable LLM mode.';
+    }
+  } catch (e) {
+    $("modeBadge").textContent = "info unavailable";
+  }
+})();
+
+// ---------- tabs ----------
+document.querySelectorAll(".tabs button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tabs button").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    ["state", "tools", "tests"].forEach((t) => {
+      $("tab-" + t).style.display = t === btn.dataset.tab ? "" : "none";
+    });
+    if (btn.dataset.tab === "tools") loadTools();
+  });
+});
+
+// ---------- chat ----------
+function addMsg(role, content, turn) {
+  $("hint")?.remove();
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = (role === "user" ? "you" : "agent") + (turn ? " · turn " + turn : "");
+  const body = document.createElement("div");
+  body.textContent = content;
+  div.append(meta, body);
+  $("messages").appendChild(div);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+// ---------- SSE streaming chat (Phase 6) ----------
+function addProgress() {
+  const div = document.createElement("div");
+  div.className = "msg assistant progress";
+  div.innerHTML = '<div class="meta">agent</div><div class="steps"></div>';
+  $("messages").appendChild(div);
+  $("messages").scrollTop = $("messages").scrollHeight;
+  return div;
+}
+
+function addStep(progressDiv, cls, text) {
+  const span = document.createElement("span");
+  span.className = "step " + cls;
+  span.textContent = text;
+  progressDiv.querySelector(".steps").appendChild(span);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+function splitThread(threadId) {
+  const idx = threadId.indexOf(":");
+  if (idx < 0) return { user_id: "anonymous", conversation_id: threadId };
+  return { user_id: threadId.slice(0, idx), conversation_id: threadId.slice(idx + 1) };
+}
+
+function handleEvent(evt, data, ctx) {
+  if (evt === "thinking") {
+    addStep(ctx.progress, "think", "thinking…");
+  } else if (evt === "tool_call") {
+    addStep(ctx.progress, "tool", data.tool + " " + JSON.stringify(data.args));
+  } else if (evt === "evidence") {
+    addStep(ctx.progress, data.ok ? "ok" : "err", "= " + data.summary);
+  } else if (evt === "clarification") {
+    ctx.progress.remove();
+    const div = document.createElement("div");
+    div.className = "msg assistant clarify";
+    div.innerHTML = '<div class="meta">agent · needs clarification</div>';
+    const body = document.createElement("div");
+    body.textContent = data.question;
+    div.appendChild(body);
+    $("messages").appendChild(div);
+    ctx.finished = true;
+  } else if (evt === "answer") {
+    if (!ctx.finished) {
+      ctx.progress.remove();
+      addMsg("assistant", data.text);
+      ctx.finished = true;
+    }
+  } else if (evt === "done") {
+    refreshState();
+  } else if (evt === "error") {
+    ctx.progress.remove();
+    addMsg("assistant", "Error: " + data.message);
+    ctx.finished = true;
+  }
+}
+
+async function send() {
+  const text = $("input").value.trim();
+  if (!text) return;
+  $("input").value = "";
+  $("send").disabled = true;
+  addMsg("user", text);
+  const ctx = { progress: addProgress(), finished: false };
+  try {
+    const t = splitThread($("threadId").value);
+    const res = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: t.user_id, conversation_id: t.conversation_id, message: text,
+      }),
+    });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const raw = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        let evt = "", data = {};
+        for (const line of raw.split("\n")) {
+          if (line.startsWith("event: ")) evt = line.slice(7).trim();
+          else if (line.startsWith("data: ")) data = JSON.parse(line.slice(6));
+        }
+        if (evt) handleEvent(evt, data, ctx);
+      }
+    }
+    if (!ctx.finished) { ctx.progress.remove(); }
+  } catch (e) {
+    if (!ctx.finished) { ctx.progress.remove(); addMsg("assistant", "Error: " + e.message); }
+  } finally {
+    $("send").disabled = false;
+    $("input").focus();
+  }
+}
+$("send").addEventListener("click", send);
+$("input").addEventListener("keydown", (e) => e.key === "Enter" && send());
+
+async function refreshState() {
+  try {
+    const res = await fetch("/api/state?thread_id=" + encodeURIComponent($("threadId").value));
+    if (res.ok) renderState(await res.json());
+  } catch (e) { /* state panel is best-effort */ }
+}
+
+// Restore conversation history on page load so the screen matches the
+// agent's memory (a refresh no longer looks like a reset).
+async function restoreHistory() {
+  try {
+    const res = await fetch("/api/state?thread_id=" + encodeURIComponent($("threadId").value));
+    if (!res.ok) return;
+    const state = await res.json();
+    if (state.messages_recent && state.messages_recent.length) {
+      $("hint")?.remove();
+      for (const m of state.messages_recent) {
+        addMsg(m.role === "user" ? "user" : "assistant", m.content, m.turn);
+      }
+      renderState(state);
+    }
+  } catch (e) { /* fresh thread */ }
+}
+restoreHistory();
+
+$("newThread").addEventListener("click", () => {
+  $("threadId").value = "anonymous:ui-" + Date.now().toString(36);
+  $("messages").innerHTML =
+    '<div class="hint">New thread started. Session state begins fresh at turn 1.</div>';
+  $("stateSummary").innerHTML = "";
+  $("stateJson").textContent = "Send a message to load session state.";
+});
+
+// ---------- state ----------
+function renderState(state) {
+  const rows = [
+    ["thread_id", $("threadId").value],
+    ["schema_version", state.schema_version],
+    ["turn_count", state.turn_count],
+    ["messages_recent", state.messages_recent.length + " message(s)"],
+    ["active_subjects", state.active_subjects.length],
+    ["facts", state.facts.length],
+  ];
+  $("stateSummary").innerHTML = rows
+    .map(([k, v]) => `<div class="kv"><span class="k">${k}</span><span>${v}</span></div>`)
+    .join("");
+  $("stateJson").textContent = JSON.stringify(state, null, 2);
+}
+
+// ---------- tools ----------
+async function loadTools() {
+  const res = await fetch("/api/tools");
+  const data = await res.json();
+  $("toolsList").innerHTML =
+    `<div style="color:var(--muted);margin-bottom:10px">providers: ${data.providers.join(", ")}</div>` +
+    data.tools
+      .map(
+        (t) => `<div class="tool-row">
+          <span class="name">${t.qualified_name}</span>
+          <span class="pill ${t.allowed ? "ok" : "deny"}">${t.allowed ? "allowed" : "denied"}</span>
+          <span class="pill ok" style="background:#1f2a38;color:var(--muted);border-color:var(--border)">${t.category}</span>
+          <div class="desc">${t.description}</div>
+        </div>`
+      )
+      .join("");
+}
+
+// ---------- tests ----------
+document.querySelectorAll(".test-controls button").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const suite = btn.dataset.suite;
+    $("testStatus").textContent = "Running " + suite + " …";
+    $("testStatus").className = "test-status running";
+    $("testOutput").style.display = "none";
+    try {
+      const res = await fetch("/api/tests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ suite }),
+      });
+      const data = await res.json();
+      $("testStatus").textContent = data.passed
+        ? "PASSED (exit code 0)"
+        : "FAILED (exit code " + data.exit_code + ")";
+      $("testStatus").className = "test-status " + (data.passed ? "pass" : "fail");
+      $("testPre").innerHTML = data.output
+        .split("\n")
+        .map((line) => {
+          const esc = line.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+          if (/PASSED/.test(line)) return `<span class="line-pass">${esc}</span>`;
+          if (/FAILED|ERROR/.test(line)) return `<span class="line-fail">${esc}</span>`;
+          return esc;
+        })
+        .join("\n");
+      $("testOutput").style.display = "";
+    } catch (e) {
+      $("testStatus").textContent = "Error: " + e.message;
+      $("testStatus").className = "test-status fail";
+    }
+  });
+});
+</script>
+</body>
+</html>

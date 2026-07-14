@@ -1,0 +1,46 @@
+# Environment and secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig
+**/kubeconfig
+
+# Python virtualenv and caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime data and local DBs
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# IDE and editor
+.idea/
+.vscode/
+.cursor/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Docker / local tooling (not source)
+agent-tools/

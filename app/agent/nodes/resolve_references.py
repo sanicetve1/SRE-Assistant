@@ -1,0 +1,85 @@
+"""resolve_references node: rules-first resolution of references like
+"that", "it", "the first result" against active_subjects.
+
+Outputs hints, never truth — agent_think receives them as context and the
+policy/tool layer still validates everything. Confidence below
+RESOLUTION_CONFIDENCE_THRESHOLD routes to clarification from Phase 5;
+in Phase 4 the hints simply flow to the LLM.
+"""
+
+import logging
+import re
+
+from langchain_core.runnables import RunnableConfig
+
+from app import config as app_config
+from app.agent.state import AgentState, Entity, ResolutionHint
+
+logger = logging.getLogger(__name__)
+
+_REFERENCE_RE = re.compile(
+    r"\b(that|this|it|its|previous|last|earlier|former|other|first)\b", re.IGNORECASE
+)
+
+
+def _hint(entity: Entity, confidence: float, reason: str) -> ResolutionHint:
+    return ResolutionHint(entity=entity, confidence=confidence, reason=reason)
+
+
+def resolve(question: str, subjects: list[Entity]) -> tuple[list[ResolutionHint], float]:
+    """Pure resolution logic. Returns (hints, confidence).
+
+    confidence 1.0 = nothing to resolve; < threshold = ambiguous/unresolvable.
+    """
+    words = {m.lower() for m in _REFERENCE_RE.findall(question)}
+    if not words:
+        return [], 1.0
+
+    if not subjects:
+        # A reference with no session memory to resolve against
+        return [], 0.3
+
+    hints: list[ResolutionHint]
+    if "first" in words:
+        earliest = min(subjects, key=lambda s: s["last_mentioned_turn"])
+        hints = [_hint(earliest, 0.9, "ordinal_first")]
+    elif "other" in words:
+        if len(subjects) >= 2:
+            # "the other one" — probably not the current subject, but ambiguous
+            hints = [
+                _hint(subjects[1], 0.5, "other_than_current"),
+                _hint(subjects[0], 0.4, "current_subject"),
+            ]
+        else:
+            hints = [_hint(subjects[0], 0.4, "only_known_subject")]
+    else:
+        hints = [_hint(subjects[0], 0.9, "most_recent_subject")]
+
+    confidence = max(h["confidence"] for h in hints)
+    return hints, confidence
+
+
+async def resolve_references(state: AgentState, config: RunnableConfig) -> AgentState:
+    hints, confidence = resolve(state["current_question"], state["active_subjects"])
+    state["resolution_hints"] = hints
+    state["resolution_confidence"] = confidence
+    if confidence < app_config.RESOLUTION_CONFIDENCE_THRESHOLD:
+        # Phase 5: too ambiguous to act on — route to clarification
+        state["status"] = "clarifying"
+        logger.info(
+            "resolve_references: confidence %.2f below threshold %.2f -> clarify",
+            confidence,
+            app_config.RESOLUTION_CONFIDENCE_THRESHOLD,
+        )
+        return state
+    if hints:
+        logger.info(
+            "resolve_references: %d hint(s), confidence=%.2f, top=%s %s",
+            len(hints),
+            confidence,
+            hints[0]["entity"]["type"],
+            hints[0]["entity"]["name"],
+        )
+    else:
+        logger.info("resolve_references: no references (confidence=%.2f)", confidence)
+    return state

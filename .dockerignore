@@ -1,0 +1,14 @@
+.venv/
+venv/
+data/
+*.db
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.git/
+.gitignore
+.idea/
+phases/
+*.md
+.cursor/
