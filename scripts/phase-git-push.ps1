@@ -81,22 +81,26 @@ if ($staged -contains ".env") {
 }
 
 if (-not $staged) {
-    Write-Host "Nothing to commit - working tree clean." -ForegroundColor Yellow
-    exit 0
+    Write-Host "Nothing new to commit - working tree clean." -ForegroundColor Yellow
+} else {
+    & (Join-Path $root "scripts\verify-no-secrets.ps1") -StagedOnly
+    if ($LASTEXITCODE -ne 0) { throw "Staged secret scan failed - aborting" }
+
+    if ($DryRun) {
+        Write-Host "[DryRun] Would commit: $Message" -ForegroundColor Cyan
+        git diff --cached --stat
+        Write-Host "[DryRun] Skipping push." -ForegroundColor Cyan
+        exit 0
+    }
+
+    git commit -m $Message
+    Write-Host "Committed." -ForegroundColor Green
 }
 
-& (Join-Path $root "scripts\verify-no-secrets.ps1") -StagedOnly
-if ($LASTEXITCODE -ne 0) { throw "Staged secret scan failed - aborting" }
-
 if ($DryRun) {
-    Write-Host "[DryRun] Would commit: $Message" -ForegroundColor Cyan
-    git diff --cached --stat
     Write-Host "[DryRun] Skipping push." -ForegroundColor Cyan
     exit 0
 }
-
-git commit -m $Message
-Write-Host "Committed." -ForegroundColor Green
 
 $remoteUrlCurrent = $null
 try { $remoteUrlCurrent = git remote get-url $Remote 2>$null } catch {}
