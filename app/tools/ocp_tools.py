@@ -9,6 +9,7 @@ from typing import Any
 # tool_name -> category (must match PolicyRule.category)
 OCP_TOOL_CATEGORIES: dict[str, str] = {
     "pods_list": "read",
+    "pods_list_in_namespace": "read",
     "pods_get": "read",
     "pods_log": "read",
     "events_list": "read",
@@ -33,6 +34,10 @@ OCP_ALLOWED_TOOLS: set[str] = {
 # Minimal parameter schemas when MCP discovery is unavailable (tests/fallback)
 OCP_TOOL_PARAMS: dict[str, dict[str, Any]] = {
     "pods_list": {
+        "type": "object",
+        "properties": {"namespace": {"type": "string"}},
+    },
+    "pods_list_in_namespace": {
         "type": "object",
         "properties": {"namespace": {"type": "string"}},
     },

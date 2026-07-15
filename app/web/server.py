@@ -5,6 +5,11 @@ Production API (Phase 6):
                               clarification / answer / done / error events.
                               thread_id = "{user_id}:{conversation_id}".
 
+Platform API (Phase 12):
+    GET  /api/connection/status   cluster reachability and version
+    GET  /api/health              full health report for dashboard
+    GET  /api/health/summary        lightweight status counts
+
 Dev/validation endpoints:
     GET  /                    chat UI (static HTML)
     POST /api/chat            one turn, plain JSON (kept for scripts/tests)
@@ -17,13 +22,14 @@ Dev/validation endpoints:
 import asyncio
 import logging
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s"
 )
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -32,6 +38,9 @@ from app.agent.graph import build_graph, graph_mode
 from app.agent.orchestrator import run_turn
 from app.agent.session_store import SqliteSessionStore
 from app.agent.state import create_initial_state
+from app.connection.validate import validate_connection
+from app.scanner.app_flows import AppFlowScanner
+from app.scanner.health import HealthScanner
 from app.web.events import EventTracker, events_from_update, format_sse
 from app.tools.policy import build_policy_engine
 from app.tools.registry import build_default_registry
@@ -41,7 +50,22 @@ logger = logging.getLogger(__name__)
 _STATIC_DIR = Path(__file__).parent / "static"
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
-app = FastAPI(title="OCP Agent API (Phase 6)")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    status = validate_connection()
+    if status.reachable:
+        logger.info(
+            "startup: cluster connected (mode=%s, version=%s)",
+            status.mode,
+            status.cluster_version,
+        )
+    else:
+        logger.warning("startup: cluster not reachable — %s", status.message)
+    yield
+
+
+app = FastAPI(title="OCP Agent API (Phase 6)", lifespan=lifespan)
 _store = SqliteSessionStore()
 
 
@@ -80,7 +104,58 @@ async def info():
         "fact_extractor_profile": app_config.FACT_EXTRACTOR_PROFILE,
         "mcp_server_url": app_config.MCP_SERVER_URL,
         "watch_namespaces": app_config.WATCH_NAMESPACES,
+        "connection_mode": app_config.CONNECTION_MODE,
+        "dashboard_probe_routes": app_config.DASHBOARD_PROBE_ROUTES,
+        "dashboard_probe_samples": app_config.DASHBOARD_PROBE_SAMPLES,
     }
+
+
+@app.get("/api/connection/status")
+async def connection_status():
+    return validate_connection().model_dump()
+
+
+@app.get("/api/health")
+async def health_report(
+    namespace: str | None = Query(default=None),
+    scope: str | None = Query(default=None, description="cluster | namespace | all"),
+):
+    report = HealthScanner().run(namespace_filter=namespace, scope=scope)
+    return report.model_dump()
+
+
+@app.get("/api/apps/flows")
+async def app_flows_report(
+    namespace: str | None = Query(default=None),
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+    report = AppFlowScanner().run(
+        namespace_filter=namespace,
+        app_filter=app_filter,
+        probe_routes=probe if probe is not None else None,
+    )
+    return report.model_dump()
+
+
+@app.get("/api/health/summary")
+async def health_summary():
+    report = HealthScanner().run()
+    return {
+        "generated_at": report.generated_at,
+        "connection_mode": report.connection_mode,
+        "cluster_version": report.cluster_version,
+        "summary": report.summary.model_dump(),
+        "worst_status": _worst_status(report),
+    }
+
+
+def _worst_status(report) -> str:
+    priority = {"fail": 4, "warn": 3, "no_access": 2, "unavailable": 1, "pass": 0}
+    if not report.checks:
+        return "unavailable"
+    return max(report.checks, key=lambda c: priority.get(c.status, 0)).status
 
 
 async def _stream_turn(thread_id: str, message: str):
@@ -122,6 +197,7 @@ async def chat(req: ChatRequest):
     )
     return {
         "answer": last_assistant["content"] if last_assistant else "",
+        "suggested_actions": state.get("suggested_actions") or [],
         "turn_count": state["turn_count"],
         "state": state,
     }

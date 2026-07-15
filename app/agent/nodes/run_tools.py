@@ -10,6 +10,7 @@ from langchain_core.runnables import RunnableConfig
 
 from app.agent.state import AgentState
 from app.tools.policy import ToolPolicyEngine
+from app.tools.providers.ocp_mcp import normalize_tool_args
 from app.tools.registry import SEPARATOR, ProviderRegistry
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ def make_run_tools(
         for call in state["pending_tool_calls"]:
             qualified, args = call["tool"], call["args"]
             call_id = call.get("id")
+            tool_name = qualified.split(SEPARATOR, 1)[-1]
+            args = normalize_tool_args(tool_name, args)
 
             allowed, reason = policy.check(qualified, thread_id=thread_id, args=args)
             if not allowed:

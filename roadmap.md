@@ -1,7 +1,7 @@
 # OCP-Agent Roadmap
 
-> **Last updated:** 2026-07-14  
-> **Baseline:** Phases 1–7 complete (session, tools, LLM, memory, clarification, SSE API, OCP MCP).  
+> **Last updated:** 2026-07-15 (Phase 14 change/traffic layer shipped)  
+> **Baseline:** Phases 1–14 complete  
 > **Related docs:** [phases/BUILD-ORDER.md](phases/BUILD-ORDER.md) (shipped work), [Architecture-nodes.md](Architecture-nodes.md) (graph design), [architecture.md](architecture.md) (platform/deployment).
 
 This roadmap tracks **what to build next** to move the agent from *informative* (raw cluster data) to *valuable* (actionable investigation guidance). Update this file when a item ships, is deprioritized, or scope changes.
@@ -14,12 +14,16 @@ This roadmap tracks **what to build next** to move the agent from *informative* 
 |------------|--------|
 | Read-only OCP investigation via MCP | ✅ Live (sandbox-tested) |
 | Multi-turn session memory (`facts`, `active_subjects`) | ✅ |
-| Multi-tool loop (sequential + parallel per LLM response) | ✅ Code supports; prompts often use one tool |
-| Structured answer (finding / evidence / cause / next steps) | ⬜ Designed in Architecture-nodes §5, not implemented |
-| Suggested `oc` commands (copy-paste, not executed) | ⬜ Designed, not implemented |
-| Symptom → playbook next steps | ⬜ Not started |
-| Approval + remediation + verify | ⬜ Architecture §12 (future agent phase) |
-| Dashboard / connection layer | ⬜ Out of scope per architecture.md |
+| Multi-tool loop (sequential + parallel per LLM response) | ✅ Phase 10 prompts + playbook hints |
+| Structured answer (finding / evidence / cause / next steps) | ✅ Phase 8 |
+| Suggested `oc` commands (copy-paste, not executed) | ✅ Phase 11 |
+| Symptom → playbook next steps | ✅ Phase 9 |
+| Health dashboard + connection layer | ✅ Phase 12 |
+| App flow cards (Route → Pod chain) | ✅ Phase 12 |
+| Dashboard evidence + hop `oc` commands | ✅ Phase 13 |
+| Route HTTP probe + change context | ✅ Phase 14 |
+| Cluster insights correlations | ⬜ Phase 15 |
+| Approval + remediation + verify | ⬜ Agent Phase 16 (future) |
 
 **Known sandbox constraints:** `pods_list` at cluster scope fails; agent adapts to `resources_list` per namespace. `namespaces_list` / `nodes_top` may fail without cluster-admin.
 
@@ -53,11 +57,14 @@ flowchart LR
 
 | Layer | Goal | Effort | Value | Status |
 |-------|------|--------|-------|--------|
-| **1** | Structured investigation report on every answer | Small | High | ⬜ Planned (Phase 8) |
-| **2** | Symptom → next-step playbooks (rules + LLM) | Medium | High | ⬜ Planned |
-| **3** | Proactive multi-tool investigation prompts | Small | Medium | ⬜ Planned |
-| **4** | Suggested `oc` commands + UI copy buttons | Small | High | ⬜ Planned |
-| **5** | Approval gate, execute, verify loop | Large | High (prod) | ⬜ Future |
+| **1** | Structured investigation report on every answer | Small | High | ✅ Phase 8 (2026-07-14) |
+| **2** | Symptom → next-step playbooks (rules + LLM) | Medium | High | ✅ Phase 9 |
+| **3** | Proactive multi-tool investigation prompts | Small | Medium | ✅ Phase 10 |
+| **4** | Suggested `oc` commands + UI copy buttons | Small | High | ✅ Phase 11 |
+| **5** | Health dashboard (scanner + connection layer) | Medium | High | ✅ Phase 12 |
+| **5b** | Dashboard evidence layer (hop details + filters) | Medium | High | ✅ Phase 13 |
+| **5c** | Change/traffic probe + cluster insights | Medium | High | Phase 14 ✅ / Phase 15 ⬜ |
+| **6** | Approval gate, execute, verify loop | Large | High (prod) | ⬜ Agent Phase 16 |
 
 ---
 
@@ -67,10 +74,10 @@ flowchart LR
 
 ### Scope
 
-- [ ] Extend `OCP_SYSTEM_PROMPT` to require structured sections when issues are found (or always for OCP profile)
-- [ ] Optional `synthesize_findings` node or enrich `format_answer` to normalize layout
-- [ ] SSE/UI: render sections as distinct blocks (Finding / Next steps)
-- [ ] Tests: FakeLLM + canned unhealthy pod evidence → assert sections present
+- [x] Extend `OCP_SYSTEM_PROMPT` to require structured sections when issues are found (or always for OCP profile)
+- [x] `normalize_ocp_report` in `format_answer` for fallback wrapping
+- [x] UI: render `##` sections as styled report blocks
+- [x] Tests: `tests/phase08/test_structured_output.py`
 
 ### Answer template (target)
 
@@ -102,16 +109,16 @@ read-only | needs human approval | destructive (never auto-run in Phase 8)
 
 ---
 
-## Phase 9 — Investigation playbooks
+## Phase 9 — Investigation playbooks ✅
 
 **Gate:** When `CrashLoopBackOff`, `ImagePullBackOff`, etc. appear in facts/evidence, agent appends deterministic next-step suggestions.
 
 ### Scope
 
-- [ ] `app/agent/playbooks.py` — symptom → `{ next_tools, suggested_commands, explanation }`
-- [ ] Extend `OCPFactExtractor` to emit `symptom` / `severity` facts from pod status
-- [ ] `format_answer` or post-turn hook merges playbook suggestions into `Suggested next steps`
-- [ ] Tests per playbook (unit) + one graph integration test
+- [x] `app/agent/playbooks.py` — symptom → `{ next_tools, suggested_commands, explanation }`
+- [x] Extend `OCPFactExtractor` to emit `symptom` / `severity` facts from pod status
+- [x] `format_answer` merges playbook suggestions into `Suggested next steps`
+- [x] Tests per playbook (unit) + one graph integration test
 
 ### Starter playbook map
 
@@ -123,43 +130,59 @@ read-only | needs human approval | destructive (never auto-run in Phase 8)
 | All pods Running, app down | `resources_list` Route/Service, `oc get route` |
 | No issues found | Route check, optional log tail command |
 
+Docs: [phases/phase-09-playbooks/](phases/phase-09-playbooks/)
+
 ---
 
-## Phase 10 — Proactive multi-tool investigation
+## Phase 10 — Proactive multi-tool investigation ✅
 
-**Gate:** Question *"Is anything unhealthy in &lt;namespace&gt;?"* triggers pods + events (+ logs if failing) before final answer without user asking for each step.
+**Gate:** Question *"Is anything unhealthy in &lt;namespace&gt;?"* can trigger pods + events (+ logs if failing) before final answer.
 
 ### Scope
 
-- [ ] Prompt guidance: "Do not stop after first tool if symptoms warrant logs/events"
-- [ ] Optional: playbook triggers auto-append pending follow-up tools (careful with iteration cap)
-- [ ] Manual test script in `phases/phase-10-*/manual-test-steps.md`
-- [ ] Test: FakeLLM returns two sequential tool rounds then answer (extend phase03 pattern)
+- [x] Prompt guidance: "Do not stop after first tool if symptoms warrant logs/events"
+- [x] Playbook hints in `agent_think` memory when symptoms in facts/evidence
+- [x] Manual test script in `phases/phase-10-multi-tool/manual-test-steps.md`
+- [x] Test: FakeLLM returns two sequential tool rounds then answer
 
-**Note:** Graph already supports up to `MAX_TOOL_ITERATIONS` (default 10). This phase is mostly prompt + playbook policy, not new nodes.
+**Note:** Graph already supports up to `MAX_TOOL_ITERATIONS` (default 10). Phase 10 is prompt + playbook hints only — no new nodes.
+
+Docs: [phases/phase-10-multi-tool/](phases/phase-10-multi-tool/)
 
 ---
 
-## Phase 11 — Suggested commands (read-only actions)
+## Phase 11 — Suggested commands (read-only actions) ✅
 
-**Gate:** UI shows copy-to-clipboard `oc` / `kubectl` commands derived from session context (pod name, namespace).
+**Gate:** UI shows copy-to-clipboard `oc` commands derived from session context.
 
 ### Scope
 
-- [ ] `SuggestedAction` shape in state or answer payload: `{ action, command, reason, risk }`
-- [ ] Generator from facts + active_subjects (no LLM required for basic commands)
-- [ ] API: include `suggested_actions[]` in `/api/chat` and SSE `answer` event
-- [ ] UI: button per command; never execute from agent in this phase
+- [x] `SuggestedAction` shape: `{ action, command, reason, risk }`
+- [x] Generator from facts + playbooks (`build_suggested_actions`)
+- [x] SSE `answer` event and `POST /api/chat` include `suggested_actions[]`
+- [x] UI: Copy button per command; agent never executes
 
-### Example
-
-```
-oc logs -n sanicetve1-dev code-with-quarkus-7fc9777bc7-vkdpp --tail=50
-```
+Docs: [phases/phase-11-suggested-commands/](phases/phase-11-suggested-commands/)
 
 ---
 
-## Phase 12 — Approval, remediation, verify (production)
+## Phase 12 — Health dashboard + connection layer ✅
+
+**Gate:** Dashboard shows pass/warn/fail/no_access cards; platform checks degrade gracefully on restricted RBAC.
+
+### Scope
+
+- [x] `app/connection/` — external kubeconfig/token and in-cluster modes
+- [x] `app/scanner/health.py` — platform + namespace health checks
+- [x] `GET /api/health`, `GET /api/connection/status`, `GET /api/health/summary`
+- [x] Dashboard UI tab with 60s refresh and chat drill-down
+- [x] Tests `tests/phase12/`
+
+Docs: [phases/phase-12-dashboard/](phases/phase-12-dashboard/)
+
+---
+
+## Agent Phase 13 — Approval, remediation, verify (production)
 
 **Gate:** Agent proposes a fix → user approves in UI → write tool runs → verify re-checks status.
 

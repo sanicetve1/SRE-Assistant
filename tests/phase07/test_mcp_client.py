@@ -26,18 +26,14 @@ def test_parse_plain_json_body():
     assert parsed["result"] == {}
 
 
-def test_pods_list_with_namespace_maps_to_resources_list(monkeypatch):
+def test_pods_list_with_namespace_maps_to_pods_list_in_namespace(monkeypatch):
     monkeypatch.setattr(
         "app.config.WATCH_NAMESPACES",
         ["sanicetve1-dev"],
     )
     name, args = _adapt_tool_call("pods_list", {"namespace": "sanicetve1-dev"})
-    assert name == "resources_list"
-    assert args == {
-        "apiVersion": "v1",
-        "kind": "Pod",
-        "namespace": "sanicetve1-dev",
-    }
+    assert name == "pods_list_in_namespace"
+    assert args == {"namespace": "sanicetve1-dev"}
 
 
 def test_pods_list_defaults_namespace_from_watch_list(monkeypatch):
@@ -46,5 +42,5 @@ def test_pods_list_defaults_namespace_from_watch_list(monkeypatch):
         ["sanicetve1-dev"],
     )
     name, args = _adapt_tool_call("pods_list", {})
-    assert name == "resources_list"
+    assert name == "pods_list_in_namespace"
     assert args["namespace"] == "sanicetve1-dev"

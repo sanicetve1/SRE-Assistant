@@ -51,6 +51,70 @@ FAILING_POD = {
 
 POD_LIST = {"apiVersion": "v1", "kind": "List", "items": [FAILING_POD, PAYMENT_POD]}
 
+CRASHLOOP_POD = FAILING_POD
+
+IMAGE_PULL_POD = {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {"name": "api-gateway", "namespace": "app-backend"},
+    "status": {
+        "phase": "Pending",
+        "containerStatuses": [
+            {
+                "name": "api",
+                "ready": False,
+                "state": {
+                    "waiting": {
+                        "reason": "ImagePullBackOff",
+                        "message": "pull access denied",
+                    }
+                },
+            }
+        ],
+    },
+}
+
+BUILD_POD_COMPLETED = {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+        "name": "code-with-quarkus-1-build",
+        "namespace": "sanicetve1-dev",
+    },
+    "status": {"phase": "Completed"},
+}
+
+QUARKUS_APP_POD = {
+    "apiVersion": "v1",
+    "kind": "Pod",
+    "metadata": {
+        "name": "code-with-quarkus-7fc9777bc7-vkdpp",
+        "namespace": "sanicetve1-dev",
+    },
+    "status": {
+        "phase": "Running",
+        "containerStatuses": [
+            {
+                "name": "quarkus",
+                "ready": True,
+                "state": {"running": {"startedAt": "2026-07-14T10:00:00Z"}},
+            }
+        ],
+    },
+}
+
+HEALTHY_POD_LIST = {
+    "apiVersion": "v1",
+    "kind": "List",
+    "items": [BUILD_POD_COMPLETED, QUARKUS_APP_POD],
+}
+
+ALL_RUNNING_POD_LIST = {
+    "apiVersion": "v1",
+    "kind": "List",
+    "items": [PAYMENT_POD, QUARKUS_APP_POD],
+}
+
 EVENT_LIST = {
     "items": [
         {
@@ -64,6 +128,14 @@ EVENT_LIST = {
         }
     ]
 }
+
+# openshift-mcp-server returns kubectl table text for pods_list_in_namespace
+SANICETVE1_POD_TABLE = """\
+NAMESPACE        APIVERSION   KIND   NAME                 READY   STATUS             RESTARTS      AGE   IP            NODE                         NOMINATED NODE   READINESS GATES   LABELS
+sanicetve1-dev   v1           Pod    test-healthy         1/1     Running            8 (41m ago)   8h    10.129.3.23   ip-10-0-88-10.ec2.internal   <none>           <none>            app=test-playbook,test-scenario=healthy
+sanicetve1-dev   v1           Pod    test-imagepull       0/1     ImagePullBackOff   0             8h    10.129.3.24   ip-10-0-88-10.ec2.internal   <none>           <none>            app=test-playbook,test-scenario=imagepull
+sanicetve1-dev   v1           Pod    test-quarkus-build   0/1     Completed          0             8h    10.129.3.25   ip-10-0-88-10.ec2.internal   <none>           <none>            app=test-playbook,test-scenario=build-completed
+"""
 
 FAKE_TOOLS = [
     {
@@ -115,9 +187,20 @@ class FakeMCPClient:
 
         self.calls.append((name, arguments))
         if name == "pods_list":
+            ns = arguments.get("namespace")
+            if ns == "sanicetve1-dev":
+                return json.dumps(HEALTHY_POD_LIST)
+            return json.dumps(POD_LIST)
+        if name == "pods_list_in_namespace":
+            ns = arguments.get("namespace")
+            if ns == "sanicetve1-dev":
+                return json.dumps(HEALTHY_POD_LIST)
             return json.dumps(POD_LIST)
         if name == "resources_list":
             if arguments.get("kind") == "Pod":
+                ns = arguments.get("namespace")
+                if ns == "sanicetve1-dev":
+                    return json.dumps(HEALTHY_POD_LIST)
                 return json.dumps(POD_LIST)
             return json.dumps({"items": []})
         if name == "pods_get":

@@ -83,7 +83,7 @@ class OCPFactExtractor:
             if tool == "pods_get":
                 facts.extend(_extract_pod_facts(output, item["tool"], turn))
                 entities.extend(_extract_pod_entities(output, turn, include_all=True))
-            elif tool == "pods_list":
+            elif tool in {"pods_list", "pods_list_in_namespace"}:
                 facts.extend(_extract_pod_facts(output, item["tool"], turn))
                 entities.extend(_extract_pod_entities(output, turn, include_all=False))
             elif tool == "events_list":
@@ -106,7 +106,35 @@ def _extract_pod_entities(output: Any, turn: int, include_all: bool = False) -> 
 
 def _extract_pod_facts(output: Any, source: str, turn: int) -> list[Fact]:
     facts: list[Fact] = []
-    for pod in _iter_pods(output):
+    pods = list(_iter_pods(output))
+    if not pods and isinstance(output, dict) and output.get("items") == []:
+        ns = output.get("namespace")
+        if ns:
+            facts.append(
+                Fact(
+                    subject=ns,
+                    subject_type="namespace",
+                    key="pod_count",
+                    value="0",
+                    source=source,
+                    turn=turn,
+                )
+            )
+            summary = output.get("summary")
+            if summary:
+                facts.append(
+                    Fact(
+                        subject=ns,
+                        subject_type="namespace",
+                        key="pod_list_summary",
+                        value=str(summary),
+                        source=source,
+                        turn=turn,
+                    )
+                )
+        return facts
+
+    for pod in pods:
         name, ns = _pod_identity(pod)
         if not name:
             continue
@@ -119,6 +147,39 @@ def _extract_pod_facts(output: Any, source: str, turn: int) -> list[Fact]:
                     subject_type="pod",
                     key="phase",
                     value=phase,
+                    source=source,
+                    turn=turn,
+                )
+            )
+        symptom = _pod_symptom(pod)
+        if symptom:
+            facts.append(
+                Fact(
+                    subject=subject,
+                    subject_type="pod",
+                    key="symptom",
+                    value=symptom,
+                    source=source,
+                    turn=turn,
+                )
+            )
+            facts.append(
+                Fact(
+                    subject=subject,
+                    subject_type="pod",
+                    key="severity",
+                    value=_symptom_severity(symptom, phase, name),
+                    source=source,
+                    turn=turn,
+                )
+            )
+        elif phase == "Completed" and "build" in name.lower():
+            facts.append(
+                Fact(
+                    subject=subject,
+                    subject_type="pod",
+                    key="severity",
+                    value="info",
                     source=source,
                     turn=turn,
                 )
@@ -141,7 +202,7 @@ def _extract_event_facts(output: Any, source: str, turn: int) -> list[Fact]:
     facts: list[Fact] = []
     for event in _iter_events(output):
         reason = event.get("reason") or event.get("message", "")[:80]
-        involved = event.get("involvedObject", {})
+        involved = event.get("involvedObject") or event.get("involved_object") or {}
         name = involved.get("name", "unknown")
         ns = involved.get("namespace")
         subject = f"{ns}/{name}" if ns else name
@@ -198,19 +259,46 @@ def _pod_phase(pod: dict) -> str:
     return pod.get("status", {}).get("phase", "")
 
 
+def _container_statuses(pod: dict) -> list[dict]:
+    status = pod.get("status", {})
+    return status.get("containerStatuses") or status.get("container_statuses") or []
+
+
+def _pod_symptom(pod: dict) -> str:
+    for cs in _container_statuses(pod):
+        state = cs.get("state") or {}
+        waiting = state.get("waiting") or {}
+        if waiting.get("reason") in _FAILING_REASONS:
+            return waiting["reason"]
+        terminated = state.get("terminated") or {}
+        if terminated.get("reason") in _FAILING_REASONS:
+            return terminated["reason"]
+    return ""
+
+
+def _symptom_severity(symptom: str, phase: str, name: str) -> str:
+    if symptom in {"CrashLoopBackOff", "ImagePullBackOff", "OOMKilled", "Error"}:
+        return "high"
+    if phase in _FAILING_PHASES:
+        return "medium"
+    if phase == "Completed" and "build" in name.lower():
+        return "info"
+    return "medium"
+
+
 def _pod_is_notable(pod: dict) -> bool:
     phase = _pod_phase(pod)
     if phase in _FAILING_PHASES:
         return True
-    for cs in pod.get("status", {}).get("containerStatuses", []):
-        state = cs.get("state", {})
-        waiting = state.get("waiting", {})
+    for cs in _container_statuses(pod):
+        state = cs.get("state") or {}
+        waiting = state.get("waiting") or {}
         if waiting.get("reason") in _FAILING_REASONS:
             return True
-        terminated = state.get("terminated", {})
+        terminated = state.get("terminated") or {}
         if terminated.get("reason") in _FAILING_REASONS:
             return True
-    return phase and phase != "Running"
+    return phase and phase not in {"Running", "Succeeded", "Completed"}
 
 
 def _pod_resource_facts(pod: dict) -> dict[str, str]:

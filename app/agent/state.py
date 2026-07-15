@@ -42,6 +42,13 @@ class Message(TypedDict):
     turn: int
 
 
+class SuggestedAction(TypedDict):
+    action: str
+    command: str
+    reason: str
+    risk: str  # "read-only" in Phase 11
+
+
 class AgentState(TypedDict):
     # Top-level metadata
     schema_version: int
@@ -63,6 +70,7 @@ class AgentState(TypedDict):
     iteration_count: int
     status: str  # "gathering" | "answering" | "clarifying" | "done"
     final_answer: str | None
+    suggested_actions: list[SuggestedAction]
 
 
 def create_initial_state() -> AgentState:
@@ -83,6 +91,7 @@ def create_initial_state() -> AgentState:
         iteration_count=0,
         status="done",
         final_answer=None,
+        suggested_actions=[],
     )
 
 
@@ -97,6 +106,7 @@ def reset_run_scope(state: AgentState) -> AgentState:
     state["iteration_count"] = 0
     state["status"] = "done"
     state["final_answer"] = None
+    state["suggested_actions"] = []
     return state
 
 

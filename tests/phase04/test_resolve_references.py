@@ -43,3 +43,13 @@ def test_reference_without_memory_is_low_confidence():
     hints, confidence = resolve("subtract 2 from that", [])
     assert hints == []
     assert confidence == 0.3
+
+
+def test_list_pods_first_is_not_session_reference():
+    """OCP investigation phrasing must not trigger clarification."""
+    hints, confidence = resolve(
+        "Is anything unhealthy in sanicetve1-dev? List pods first, then list events, then answer.",
+        [],
+    )
+    assert hints == []
+    assert confidence == 1.0

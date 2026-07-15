@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-imagepull
+  labels:
+    test-scenario: imagepull
+spec:
+  containers:
+    - name: api
+      # Tag does not exist — triggers ImagePullBackOff
+      image: registry.redhat.io/ubi9/ubi-minimal:does-not-exist-20260715
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+  restartPolicy: Always

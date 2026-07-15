@@ -52,8 +52,8 @@ async def test_investigation_turn_extracts_failing_pod(store, ocp_env):
         state, config={"configurable": {"thread_id": "anonymous:p7-gate"}}
     )
     assert fake.calls[0] == (
-        "resources_list",
-        {"apiVersion": "v1", "kind": "Pod", "namespace": "app-backend"},
+        "pods_list_in_namespace",
+        {"namespace": "app-backend"},
     )
     assert any(s["name"] == "redis-abc" for s in result["active_subjects"])
     assert any(

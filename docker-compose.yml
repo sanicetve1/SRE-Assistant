@@ -12,12 +12,16 @@ services:
       SESSION_DB_PATH: /data/checkpoints.db
       CURRENT_SCHEMA_VERSION: "1"
       MESSAGES_RECENT_MAX: "20"
+      KUBECONFIG: /root/.kube/config
+      CONNECTION_MODE: external
       # TOOL_PROVIDERS, FACT_EXTRACTOR_PROFILE, MCP_SERVER_URL, WATCH_NAMESPACES
       # come from .env — switch to ocp-mcp for Phase 7
     ports:
       - "8000:8000"
     volumes:
       - ocp-agent-data:/data
+      # Dashboard (Phase 12) reads the cluster API directly — same kubeconfig as MCP.
+      - ${USERPROFILE}/.kube/config:/root/.kube/config:ro
     networks:
       - ocp-agent-net
 

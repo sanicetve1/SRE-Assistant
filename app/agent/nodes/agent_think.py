@@ -22,6 +22,7 @@ from app.agent.llm import (
     tools_to_openai_format,
     unsanitize_tool_name,
 )
+from app.agent.playbook_hints import format_playbook_hint_block
 from app.agent.prompts import get_system_prompt
 from app.agent.state import AgentState
 
@@ -57,12 +58,23 @@ def _memory_message(state: AgentState) -> SystemMessage | None:
     return SystemMessage(content="Session memory:\n" + "\n".join(lines))
 
 
+def _playbook_hint_message(state: AgentState) -> SystemMessage | None:
+    block = format_playbook_hint_block(state)
+    if not block:
+        return None
+    return SystemMessage(content=block)
+
+
 def _build_messages(state: AgentState) -> list[BaseMessage]:
     messages: list[BaseMessage] = [SystemMessage(content=get_system_prompt())]
 
     memory = _memory_message(state)
     if memory is not None:
         messages.append(memory)
+
+    playbook_hint = _playbook_hint_message(state)
+    if playbook_hint is not None:
+        messages.append(playbook_hint)
 
     for msg in state["messages_recent"]:
         cls = HumanMessage if msg["role"] == "user" else AIMessage

@@ -75,7 +75,15 @@ def events_from_update(
                 )
             )
         else:
-            events.append(("answer", {"text": state["final_answer"]}))
+            events.append(
+                (
+                    "answer",
+                    {
+                        "text": state["final_answer"],
+                        "suggested_actions": state.get("suggested_actions") or [],
+                    },
+                )
+            )
         tracker.answered = True
 
     elif node == "save_session":
@@ -85,7 +93,15 @@ def events_from_update(
                 m for m in state["messages_recent"] if m["role"] == "assistant"
             ]
             if assistant:
-                events.append(("answer", {"text": assistant[-1]["content"]}))
+                events.append(
+                    (
+                        "answer",
+                        {
+                            "text": assistant[-1]["content"],
+                            "suggested_actions": state.get("suggested_actions") or [],
+                        },
+                    )
+                )
             tracker.answered = True
         events.append(("done", {"turn_count": state["turn_count"]}))
 

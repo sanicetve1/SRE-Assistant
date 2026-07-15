@@ -20,6 +20,22 @@ logger = logging.getLogger(__name__)
 _REFERENCE_RE = re.compile(
     r"\b(that|this|it|its|previous|last|earlier|former|other|first)\b", re.IGNORECASE
 )
+# "List pods first, then events" is sequencing — not "the first result".
+_INSTRUCTIONAL_FIRST_RE = re.compile(
+    r"(?:"
+    r"\b(?:list|check|get|show|fetch|run|call)\s+\w+(?:\s+\w+)*\s+first\b"
+    r"|\bfirst\s*,\s*then\b"
+    r"|\bpods?\s+first\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _reference_words(question: str) -> set[str]:
+    words = {m.lower() for m in _REFERENCE_RE.findall(question)}
+    if "first" in words and _INSTRUCTIONAL_FIRST_RE.search(question):
+        words.discard("first")
+    return words
 
 
 def _hint(entity: Entity, confidence: float, reason: str) -> ResolutionHint:
@@ -31,7 +47,7 @@ def resolve(question: str, subjects: list[Entity]) -> tuple[list[ResolutionHint]
 
     confidence 1.0 = nothing to resolve; < threshold = ambiguous/unresolvable.
     """
-    words = {m.lower() for m in _REFERENCE_RE.findall(question)}
+    words = _reference_words(question)
     if not words:
         return [], 1.0
 

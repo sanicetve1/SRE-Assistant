@@ -1,0 +1,122 @@
+# App 2 — degraded: 2 replicas, one returns HTTP 500 (round-robin ~50% errors)
+# Route → Service → Endpoints (both ready via tcp probe) → Pods on nodes
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flow-degraded-scripts
+  labels:
+    app: flow-degraded
+    demo.ocp-agent.io/scenario: degraded
+data:
+  server.py: |
+    import os
+    import socket
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            host = socket.gethostname()
+            if host.endswith("-0"):
+                status = 500
+                body = f"flow-degraded ERROR from {host}\n"
+            else:
+                status = 200
+                body = f"flow-degraded OK from {host}\n"
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, fmt, *args):
+            return
+
+    port = int(os.environ.get("PORT", "8080"))
+    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: flow-degraded
+  labels:
+    app: flow-degraded
+    demo.ocp-agent.io/scenario: degraded
+  annotations:
+    demo.ocp-agent.io/description: "Two replicas; pod-0 returns HTTP 500, pod-1 returns 200. Route traffic ~50% errors."
+spec:
+  serviceName: flow-degraded
+  replicas: 2
+  selector:
+    matchLabels:
+      app: flow-degraded
+  template:
+    metadata:
+      labels:
+        app: flow-degraded
+        demo.ocp-agent.io/scenario: degraded
+    spec:
+      containers:
+        - name: app
+          image: registry.redhat.io/ubi9/python-311:latest
+          command: ["python", "/scripts/server.py"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+      volumes:
+        - name: scripts
+          configMap:
+            name: flow-degraded-scripts
+            defaultMode: 0755
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flow-degraded
+  labels:
+    app: flow-degraded
+    demo.ocp-agent.io/scenario: degraded
+spec:
+  selector:
+    app: flow-degraded
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: flow-degraded
+  labels:
+    app: flow-degraded
+    demo.ocp-agent.io/scenario: degraded
+spec:
+  to:
+    kind: Service
+    name: flow-degraded
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

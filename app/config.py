@@ -39,6 +39,27 @@ WATCH_NAMESPACES: list[str] = [
     ns.strip() for ns in _env("WATCH_NAMESPACES", "").split(",") if ns.strip()
 ]
 
+# --- Phase 12: connection layer + health dashboard ---
+CONNECTION_MODE: str = _env("CONNECTION_MODE", "external")  # external | in-cluster
+OCP_API_URL: str = _env("OCP_API_URL", "")
+OCP_TOKEN: str = _env("OCP_TOKEN", "")
+KUBECONFIG: str = _env("KUBECONFIG", "")
+VERIFY_SSL: bool = _env("VERIFY_SSL", "true").lower() in {"1", "true", "yes"}
+
+# --- Phase 14: route HTTP probes on dashboard ---
+DASHBOARD_PROBE_ROUTES: bool = _env("DASHBOARD_PROBE_ROUTES", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+DASHBOARD_PROBE_SAMPLES: int = int(_env("DASHBOARD_PROBE_SAMPLES", "5"))
+DASHBOARD_PROBE_TIMEOUT_SEC: float = float(_env("DASHBOARD_PROBE_TIMEOUT_SEC", "5"))
+DASHBOARD_PROBE_INSECURE: bool = _env("DASHBOARD_PROBE_INSECURE", "true").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+
 
 def llm_configured() -> bool:
     """True when an API key is present and LLM mode can be used."""

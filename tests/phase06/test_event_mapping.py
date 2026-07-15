@@ -39,7 +39,7 @@ def test_format_answer_maps_to_answer_or_clarification():
     events = events_from_update(
         "format_answer", _state(final_answer="It is 8.", status="answering"), tracker
     )
-    assert events == [("answer", {"text": "It is 8."})]
+    assert events == [("answer", {"text": "It is 8.", "suggested_actions": []})]
     assert tracker.answered
 
     hints = [
@@ -69,7 +69,7 @@ def test_save_session_emits_fallback_answer_and_done():
         ],
     )
     events = events_from_update("save_session", state, tracker)
-    assert events[0] == ("answer", {"text": "add(5, 3) = 8"})
+    assert events[0] == ("answer", {"text": "add(5, 3) = 8", "suggested_actions": []})
     assert events[1] == ("done", {"turn_count": 3})
 
     # LLM mode: format_answer already answered -> only done

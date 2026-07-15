@@ -31,6 +31,7 @@ PHASE2_RULES: list[PolicyRule] = [
 OCP_RULES: list[PolicyRule] = [
     # Allowed read/diagnostic tools (namespace scope enforced in policy engine)
     PolicyRule(provider="ocp-mcp", tool="pods_list", category="read", scope="namespace", namespaces=[]),
+    PolicyRule(provider="ocp-mcp", tool="pods_list_in_namespace", category="read", scope="namespace", namespaces=[]),
     PolicyRule(provider="ocp-mcp", tool="pods_get", category="read", scope="namespace", namespaces=[]),
     PolicyRule(provider="ocp-mcp", tool="pods_log", category="read", scope="namespace", namespaces=[]),
     PolicyRule(provider="ocp-mcp", tool="events_list", category="read", scope="namespace", namespaces=[]),

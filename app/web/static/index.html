@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>OCP Agent — Dev UI (Phase 6)</title>
+<title>OCP Agent — Dashboard + Chat (Phase 12)</title>
 <style>
   :root {
     --bg: #0f1419;
@@ -44,8 +44,159 @@
     padding: 5px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
   }
   header button.small:hover { color: var(--text); border-color: var(--accent); }
+  header .view-nav { display: flex; gap: 6px; }
+  header .view-nav button.active {
+    color: var(--text); border-color: var(--accent); background: #1f3a5f;
+  }
+  header .health-pill {
+    font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border);
+  }
+  header .health-pill.pass { color: var(--green); border-color: #1f4d2e; background: #12261a; }
+  header .health-pill.warn { color: var(--amber); border-color: #4d3d14; background: #211b0e; }
+  header .health-pill.fail { color: var(--red); border-color: #5c2326; background: #2d1517; }
+  header .health-pill.no_access,
+  header .health-pill.unavailable { color: var(--muted); }
 
   main { flex: 1; display: grid; grid-template-columns: 1fr 420px; min-height: 0; }
+  main.dashboard-only { grid-template-columns: 1fr; }
+  main.dashboard-only .side { display: none; }
+
+  /* ---- Dashboard ---- */
+  .dashboard { display: none; flex-direction: column; min-height: 0; padding: 20px; overflow-y: auto; }
+  .dashboard.active { display: flex; }
+  .dashboard-header {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap;
+  }
+  .dashboard-header h2 { font-size: 16px; font-weight: 600; }
+  .dashboard-meta { font-size: 12px; color: var(--muted); }
+  .connection-banner {
+    flex: 1 1 100%; font-size: 12px; color: #f0a8ad; background: #2a1518;
+    border: 1px solid #5c2326; border-radius: 8px; padding: 8px 12px; line-height: 1.45;
+  }
+  .connection-banner code { color: var(--accent); }
+  .summary-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+  .summary-chip {
+    font-size: 12px; padding: 6px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel);
+  }
+  .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .check-card {
+    padding: 14px; border-radius: 10px; background: var(--panel);
+    border: 1px solid var(--border); cursor: default;
+  }
+  .check-card.clickable { cursor: pointer; }
+  .check-card.clickable:hover { border-color: var(--accent); }
+  .check-card.pass { border-left: 3px solid var(--green); }
+  .check-card.warn { border-left: 3px solid var(--amber); }
+  .check-card.fail { border-left: 3px solid var(--red); }
+  .check-card.no_access,
+  .check-card.unavailable { border-left: 3px solid var(--muted); }
+  .check-card .check-top {
+    display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px;
+  }
+  .check-card .check-id {
+    font-size: 11px; font-family: Consolas, monospace; color: var(--muted);
+  }
+  .check-card .status-pill {
+    font-size: 10px; padding: 2px 8px; border-radius: 8px; text-transform: uppercase;
+    border: 1px solid var(--border);
+  }
+  .status-pill.pass { color: var(--green); border-color: #1f4d2e; }
+  .status-pill.warn { color: var(--amber); border-color: #4d3d14; }
+  .status-pill.fail { color: var(--red); border-color: #5c2326; }
+  .status-pill.no_access,
+  .status-pill.unavailable { color: var(--muted); }
+  .check-card .check-summary { font-size: 13px; line-height: 1.45; }
+  .check-card .check-details {
+    margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.4;
+  }
+  .dash-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+  .dash-tabs button {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    padding: 6px 14px; border-radius: 8px; font-size: 12px; cursor: pointer;
+  }
+  .dash-tabs button.active { color: var(--text); border-color: var(--accent); background: #1f3a5f; }
+  .dash-panel { display: none; }
+  .dash-panel.active { display: block; }
+  .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+  .app-card {
+    padding: 14px 16px; border-radius: 10px; background: var(--panel);
+    border: 1px solid var(--border);
+  }
+  .app-card.fail { border-left: 3px solid var(--red); }
+  .app-card.warn { border-left: 3px solid var(--amber); }
+  .app-card.pass { border-left: 3px solid var(--green); }
+  .app-card.no_access, .app-card.unavailable { border-left: 3px solid var(--muted); }
+  .app-card.clickable { cursor: pointer; }
+  .app-card.clickable:hover { border-color: var(--accent); }
+  .app-card-header {
+    display: flex; justify-content: space-between; gap: 8px; margin-bottom: 10px;
+  }
+  .app-card-header h3 { font-size: 14px; font-weight: 600; }
+  .app-card-header .ns { font-size: 11px; color: var(--muted); }
+  .flow-tree { font-family: Consolas, monospace; font-size: 12px; line-height: 1.65; }
+  .flow-line { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0; }
+  .flow-line .glyph { color: var(--muted); width: 14px; flex-shrink: 0; }
+  .flow-line .hop-label { color: var(--text); min-width: 72px; }
+  .flow-line .hop-detail { color: var(--muted); flex: 1; word-break: break-word; }
+  .flow-line.pass .hop-status { color: var(--green); }
+  .flow-line.warn .hop-status { color: var(--amber); }
+  .flow-line.fail { background: #2a1518; border-radius: 4px; margin: 0 -4px; padding: 2px 4px; }
+  .flow-line.fail .hop-detail { color: #f0a8ad; }
+  .flow-line.fail .hop-status { color: var(--red); }
+  .flow-line.warn .hop-detail { color: #d4a72c; }
+  .flow-line.no_access .hop-status, .flow-line.unavailable .hop-status, .flow-line.n_a .hop-status { color: var(--muted); }
+  .app-filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .app-filters button {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    padding: 5px 12px; border-radius: 8px; font-size: 11px; cursor: pointer;
+  }
+  .app-filters button.active { color: var(--text); border-color: var(--accent); background: #1f3a5f; }
+  .app-filters .probe-toggle {
+    font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+  }
+  .app-filters .probe-toggle input { accent-color: var(--accent); }
+  .app-insight {
+    font-size: 12px; color: var(--amber); margin-bottom: 8px; line-height: 1.45;
+    padding: 6px 8px; background: #211b0e; border-radius: 6px; border: 1px solid #4d3d14;
+  }
+  .app-change {
+    font-size: 11px; color: var(--muted); margin-bottom: 8px; line-height: 1.45;
+    padding: 5px 8px; background: var(--panel2); border-radius: 6px;
+    border: 1px solid var(--border);
+  }
+  .http-degraded-badge {
+    font-size: 10px; padding: 2px 8px; border-radius: 8px; margin-left: 6px;
+    color: var(--amber); border: 1px solid #4d3d14; background: #211b0e;
+  }
+  .flow-line.expandable { cursor: pointer; }
+  .flow-line.expandable:hover .hop-detail { color: var(--text); }
+  .hop-evidence {
+    margin: 4px 0 6px 22px; padding: 8px 10px; background: var(--panel2);
+    border-radius: 6px; border: 1px solid var(--border); font-size: 11px;
+  }
+  .evidence-row { display: flex; gap: 8px; padding: 2px 0; line-height: 1.4; }
+  .evidence-row .ev-label { color: var(--muted); min-width: 110px; flex-shrink: 0; word-break: break-word; }
+  .evidence-row .ev-value { color: var(--text); flex: 1; word-break: break-word; }
+  .hop-commands { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .hop-cmd {
+    display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px;
+    background: #0d1117; border-radius: 6px; border: 1px solid var(--border);
+  }
+  .hop-cmd code {
+    flex: 1; font-family: Consolas, monospace; font-size: 10.5px;
+    color: var(--accent); word-break: break-all;
+  }
+  .hop-cmd button.copy {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 4px 10px; border-radius: 6px; font-size: 10px; cursor: pointer; white-space: nowrap;
+  }
+  .hop-cmd button.copy:hover { border-color: var(--accent); color: var(--accent); }
+  .hop-cmd button.copy.copied { color: var(--green); border-color: var(--green); }
+  .hop-status { font-size: 11px; font-weight: 700; text-transform: uppercase; min-width: 48px; text-align: right; }
+  .chat-view { display: flex; flex-direction: column; min-height: 0; }
+  .chat-view.hidden { display: none; }
 
   /* ---- Chat panel ---- */
   .chat { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-height: 0; }
@@ -53,6 +204,55 @@
   .msg { max-width: 75%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
   .msg.user { align-self: flex-end; background: #1f3a5f; border: 1px solid #2c5282; }
   .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
+  .msg.assistant .report-body { display: flex; flex-direction: column; gap: 8px; }
+  .report-section {
+    padding: 10px 12px; border-radius: 8px; background: var(--panel2);
+    border-left: 3px solid var(--border);
+  }
+  .report-section.finding { border-left-color: var(--accent); }
+  .report-section.evidence { border-left-color: var(--muted); }
+  .report-section.assessment { border-left-color: var(--amber); }
+  .report-section.steps { border-left-color: var(--green); }
+  .report-section.risk { border-left-color: #6e7681; }
+  .report-section h3 {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--accent); margin-bottom: 6px;
+  }
+  .report-section .report-content {
+    font-size: 13px; line-height: 1.5; white-space: pre-wrap;
+  }
+  .suggested-actions {
+    margin-top: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .suggested-actions h4 {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--green);
+  }
+  .action-card {
+    padding: 10px 12px; border-radius: 8px; background: var(--panel2);
+    border: 1px solid var(--border);
+  }
+  .action-card .action-title {
+    font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 4px;
+  }
+  .action-card .action-reason {
+    font-size: 11px; color: var(--muted); margin-bottom: 8px;
+  }
+  .action-card .action-row {
+    display: flex; gap: 8px; align-items: flex-start;
+  }
+  .action-card code {
+    flex: 1; font-family: Consolas, monospace; font-size: 11px;
+    background: #0d1117; padding: 8px 10px; border-radius: 6px;
+    border: 1px solid var(--border); color: var(--accent); word-break: break-all;
+  }
+  .action-card button.copy {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 6px 12px; border-radius: 6px; font-size: 11px; cursor: pointer;
+    white-space: nowrap;
+  }
+  .action-card button.copy:hover { border-color: var(--accent); color: var(--accent); }
+  .action-card button.copy.copied { color: var(--green); border-color: var(--green); }
   .msg.clarify { border-color: var(--amber); background: #211b0e; }
   .msg .meta { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
   .msg.progress .steps { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -124,15 +324,52 @@
 <header>
   <h1>OCP Agent</h1>
   <span class="badge" id="modeBadge">loading…</span>
-  <div class="thread">
+  <span class="health-pill" id="healthPill" style="display:none">health …</span>
+  <div class="view-nav">
+    <button class="small active" id="navDashboard" type="button">Dashboard</button>
+    <button class="small" id="navChat" type="button">Chat</button>
+  </div>
+  <div class="thread" id="threadBar">
     <span>thread</span>
     <input id="threadId" value="anonymous:ui-demo" />
     <button class="small" id="newThread">new thread</button>
   </div>
 </header>
 
-<main>
-  <section class="chat">
+<main id="mainLayout">
+  <section class="dashboard active" id="dashboardView">
+    <div class="dashboard-header">
+      <h2 id="dashboardTitle">Applications</h2>
+      <span class="dashboard-meta" id="dashboardMeta">Loading…</span>
+      <div class="connection-banner" id="connectionBanner" style="display:none"></div>
+      <button class="small" id="refreshHealth" type="button" title="Refresh now (auto every 5 min)">Refresh</button>
+    </div>
+    <div class="dash-tabs">
+      <button type="button" class="active" id="dashTabApps">Apps</button>
+      <button type="button" id="dashTabCluster">Cluster</button>
+    </div>
+    <div class="dash-panel active" id="dashPanelApps">
+      <div class="app-filters" id="appFilters">
+        <button type="button" class="active" data-filter="all">All</button>
+        <button type="button" data-filter="failing">Failing</button>
+        <button type="button" data-filter="routes">Routes</button>
+        <button type="button" data-filter="demo">Demo</button>
+        <label class="probe-toggle"><input type="checkbox" id="probeRoutes" /> HTTP probe</label>
+      </div>
+      <div class="summary-row" id="appSummaryRow"></div>
+      <div class="app-grid" id="appGrid">
+        <div class="hint">Loading application flows…</div>
+      </div>
+    </div>
+    <div class="dash-panel" id="dashPanelCluster">
+      <div class="summary-row" id="summaryRow"></div>
+      <div class="check-grid" id="checkGrid">
+        <div class="hint">Loading cluster health…</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="chat chat-view hidden" id="chatView">
     <div class="messages" id="messages">
       <div class="hint" id="hint">Loading agent info…</div>
     </div>
@@ -142,7 +379,7 @@
     </div>
   </section>
 
-  <aside class="side">
+  <aside class="side" id="sidePanel">
     <div class="tabs">
       <button data-tab="state" class="active">State</button>
       <button data-tab="tools">Tools</button>
@@ -165,6 +402,9 @@
         <button data-suite="phase05">Phase 5</button>
         <button data-suite="phase06">Phase 6</button>
         <button data-suite="phase07">Phase 7</button>
+        <button data-suite="phase12">Phase 12</button>
+        <button data-suite="phase13">Phase 13</button>
+        <button data-suite="phase14">Phase 14</button>
       </div>
       <div class="test-status" id="testStatus"></div>
       <div class="test-output" style="display:none" id="testOutput"><pre id="testPre"></pre></div>
@@ -179,10 +419,15 @@ const $ = (id) => document.getElementById(id);
 (async () => {
   try {
     const info = await (await fetch("/api/info")).json();
+    if (info.dashboard_probe_routes) {
+      probeRoutes = true;
+      const probeEl = $("probeRoutes");
+      if (probeEl) probeEl.checked = true;
+    }
     if (info.mode === "llm") {
       const ocp = info.providers && info.providers.includes("ocp-mcp");
       $("modeBadge").textContent = ocp
-        ? "Phase 7 — OCP MCP + LLM + SSE"
+        ? "Phase 14 — Change/traffic dashboard + investigation chat"
         : "Phase 6 — LLM: " + info.model + " + SSE streaming";
       $("hint").innerHTML = ocp
         ? 'OCP mode — ask cluster questions in natural language.<br/>' +
@@ -204,6 +449,421 @@ const $ = (id) => document.getElementById(id);
   }
 })();
 
+// ---------- view navigation ----------
+const DASHBOARD_REFRESH_MS = 300000; // 5 minutes — manual Refresh always available
+let healthRefreshTimer = null;
+let dashSubView = "apps";
+let appFilter = "all";
+let probeRoutes = false;
+let dashboardLoadInFlight = false;
+let dashboardLoadSeq = 0;
+let dashboardHasData = false;
+const expandedHops = new Set();
+
+function showView(view) {
+  const isDashboard = view === "dashboard";
+  $("dashboardView").classList.toggle("active", isDashboard);
+  $("chatView").classList.toggle("hidden", isDashboard);
+  $("navDashboard").classList.toggle("active", isDashboard);
+  $("navChat").classList.toggle("active", !isDashboard);
+  $("threadBar").style.display = isDashboard ? "none" : "flex";
+  $("mainLayout").classList.toggle("dashboard-only", isDashboard);
+  if (isDashboard) {
+    loadDashboardData();
+    startHealthRefresh();
+  } else {
+    stopHealthRefresh();
+    $("input").focus();
+  }
+}
+
+function setDashSubView(which) {
+  dashSubView = which;
+  $("dashTabApps").classList.toggle("active", which === "apps");
+  $("dashTabCluster").classList.toggle("active", which === "cluster");
+  $("dashPanelApps").classList.toggle("active", which === "apps");
+  $("dashPanelCluster").classList.toggle("active", which === "cluster");
+  $("dashboardTitle").textContent = which === "apps" ? "Applications" : "Cluster health";
+}
+
+function startHealthRefresh() {
+  stopHealthRefresh();
+  healthRefreshTimer = setInterval(() => {
+    if (document.visibilityState === "visible") {
+      loadDashboardData();
+    }
+  }, DASHBOARD_REFRESH_MS);
+}
+
+function stopHealthRefresh() {
+  if (healthRefreshTimer) {
+    clearInterval(healthRefreshTimer);
+    healthRefreshTimer = null;
+  }
+}
+
+$("navDashboard").addEventListener("click", () => showView("dashboard"));
+$("navChat").addEventListener("click", () => showView("chat"));
+$("refreshHealth").addEventListener("click", () => loadDashboardData({ force: true }));
+$("dashTabApps").addEventListener("click", () => setDashSubView("apps"));
+$("dashTabCluster").addEventListener("click", () => setDashSubView("cluster"));
+document.querySelectorAll("#appFilters button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    appFilter = btn.dataset.filter || "all";
+    document.querySelectorAll("#appFilters button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.filter === appFilter);
+    });
+    loadDashboardData();
+  });
+});
+$("probeRoutes").addEventListener("change", (e) => {
+  probeRoutes = e.target.checked;
+  loadDashboardData({ force: true });
+});
+setDashSubView("apps");
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && $("dashboardView").classList.contains("active")) {
+    startHealthRefresh();
+  } else {
+    stopHealthRefresh();
+  }
+});
+
+function fetchJson(url) {
+  return fetch(url).then((r) => {
+    if (!r.ok) {
+      throw new Error(`${url} returned ${r.status}`);
+    }
+    return r.json();
+  });
+}
+
+function hopToggleId(appKey, hopIdx) {
+  return `${appKey}-${hopIdx}`;
+}
+
+function statusLabel(status) {
+  return status === "no_access" ? "no access" : status;
+}
+
+function renderHealthSummary(summary) {
+  const chips = [
+    ["pass", summary.pass_count],
+    ["warn", summary.warn_count],
+    ["fail", summary.fail_count],
+    ["no_access", summary.no_access_count],
+    ["unavailable", summary.unavailable_count],
+  ];
+  $("summaryRow").innerHTML = chips
+    .filter(([, count]) => count > 0)
+    .map(([status, count]) =>
+      `<span class="summary-chip">${statusLabel(status)}: ${count}</span>`
+    )
+    .join("");
+}
+
+function extractInvestigatePrompt(check) {
+  if (!check.details) {
+    if (check.namespace) {
+      return `Is anything unhealthy in ${check.namespace}? List pods first, then list events, then answer.`;
+    }
+    return null;
+  }
+  const match = check.details.match(/^([^\s(]+)/);
+  if (match && check.namespace) {
+    return `Investigate pod ${match[1]} in ${check.namespace}. List pods and events, then summarize findings.`;
+  }
+  if (check.namespace) {
+    return `Is anything unhealthy in ${check.namespace}? List pods first, then list events, then answer.`;
+  }
+  return null;
+}
+
+function renderHealthChecks(checks) {
+  if (!checks.length) {
+    $("checkGrid").innerHTML = '<div class="hint">No health checks returned.</div>';
+    return;
+  }
+  $("checkGrid").innerHTML = checks.map((check) => {
+    const clickable = check.status === "fail" || check.status === "warn";
+    const prompt = clickable ? extractInvestigatePrompt(check) : null;
+    const ns = check.namespace ? `<div class="check-id">${check.namespace}</div>` : "";
+    const details = check.details
+      ? `<div class="check-details">${escapeHtml(check.details)}</div>`
+      : "";
+    return `<div class="check-card ${check.status}${clickable ? " clickable" : ""}"
+      data-prompt="${prompt ? escapeAttr(prompt) : ""}">
+      <div class="check-top">
+        <div class="check-id">${escapeHtml(check.id)}</div>
+        <span class="status-pill ${check.status}">${statusLabel(check.status)}</span>
+      </div>
+      ${ns}
+      <div class="check-summary">${escapeHtml(check.summary)}</div>
+      ${details}
+    </div>`;
+  }).join("");
+
+  document.querySelectorAll(".check-card.clickable").forEach((card) => {
+    card.addEventListener("click", () => {
+      const prompt = card.dataset.prompt;
+      if (!prompt) return;
+      showView("chat");
+      $("input").value = prompt;
+      $("input").focus();
+    });
+  });
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function escapeAttr(text) {
+  return escapeHtml(text).replace(/"/g, "&quot;");
+}
+
+function renderChangeContext(ctx) {
+  const parts = [];
+  if (ctx.workload_kind != null && ctx.replicas_desired != null) {
+    parts.push(`${ctx.workload_kind} ${ctx.replicas_ready ?? 0}/${ctx.replicas_desired} ready`);
+  }
+  if (ctx.image) parts.push(ctx.image.split("/").pop().split(":").pop());
+  if (ctx.change_cause) parts.push(ctx.change_cause);
+  if (ctx.last_rollout_at) parts.push(`rollout ${ctx.last_rollout_at}`);
+  if (ctx.failing_since) parts.push(ctx.failing_since);
+  return parts.join(" · ");
+}
+
+function hopLineText(hop) {
+  if (hop.id === "traffic") {
+    return `Route traffic ${hop.detail}`;
+  }
+  if (hop.id === "service") {
+    const name = hop.detail.split(":")[0];
+    return `Service ${name}`;
+  }
+  if (hop.id === "route") {
+    return hop.status === "n/a" ? hop.detail : `Route ${hop.detail}`;
+  }
+  if (hop.id === "nodes" && hop.detail && !hop.detail.includes(",")) {
+    return `Node ${hop.detail}`;
+  }
+  return `${hop.label} ${hop.detail}`;
+}
+
+function renderHopEvidence(hop, appKey, hopIdx) {
+  const evidence = hop.evidence || [];
+  const commands = hop.commands || [];
+  if (!evidence.length && !commands.length) return "";
+  const rows = evidence.map((item) =>
+    `<div class="evidence-row">
+      <span class="ev-label">${escapeHtml(item.label)}</span>
+      <span class="ev-value">${escapeHtml(item.value)}</span>
+    </div>`
+  ).join("");
+  const cmds = commands.map((cmd, cmdIdx) =>
+    `<div class="hop-cmd">
+      <code>${escapeHtml(cmd.command)}</code>
+      <button type="button" class="copy" data-cmd="${escapeAttr(cmd.command)}">Copy</button>
+    </div>`
+  ).join("");
+  return `<div class="hop-evidence" id="hop-ev-${appKey}-${hopIdx}">
+    ${rows}
+    ${commands.length ? `<div class="hop-commands">${cmds}</div>` : ""}
+  </div>`;
+}
+
+function renderAppFlows(apps) {
+  if (!apps || !apps.length) {
+    $("appGrid").innerHTML = '<div class="hint">No applications match the current filter.</div>';
+    return;
+  }
+  $("appGrid").innerHTML = apps.map((app, appIdx) => {
+    const clickable = app.investigate_prompt && app.overall_status !== "pass";
+    const appKey = `${app.namespace}-${app.app}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const tree = (app.hops || []).map((hop, idx) => {
+      const isLast = idx === app.hops.length - 1;
+      const glyph = isLast ? "└─" : "├─";
+      const cls = hop.status === "n/a" ? "n_a" : hop.status;
+      const mark = hop.status === "pass" ? "✓" : hop.status === "fail" ? "✗" : hop.status === "warn" ? "⚠" : "—";
+      const lineText = hopLineText(hop);
+      const expandable = hop.status === "fail" || hop.status === "warn";
+      const hasDetail = expandable && ((hop.evidence && hop.evidence.length) || (hop.commands && hop.commands.length));
+      const expandCls = hasDetail ? " expandable" : "";
+      const toggleId = hopToggleId(appKey, idx);
+      const isExpanded = expandedHops.has(toggleId);
+      const evidenceHtml = hasDetail ? renderHopEvidence(hop, appKey, idx) : "";
+      return `<div class="flow-line ${cls}${expandCls}" data-hop-toggle="${toggleId}">
+        <span class="glyph">${glyph}</span>
+        <span class="hop-detail">${escapeHtml(lineText)}${hasDetail ? (isExpanded ? " ▴" : " ▾") : ""}</span>
+        <span class="hop-status">${mark}</span>
+      </div>${evidenceHtml ? `<div class="hop-evidence-wrap" id="hop-wrap-${toggleId}" style="display:${isExpanded ? "" : "none"}">${evidenceHtml}</div>` : ""}`;
+    }).join("");
+    const host = app.route_host ? `<div class="ns">${escapeHtml(app.route_host)}</div>` : "";
+    const change = app.change_context ? renderChangeContext(app.change_context) : "";
+    const changeHtml = change
+      ? `<div class="app-change">${escapeHtml(change)}</div>`
+      : "";
+    const degraded = app.http_degraded
+      ? '<span class="http-degraded-badge">HTTP degraded</span>'
+      : "";
+    return `<div class="app-card ${app.overall_status}${clickable ? " clickable" : ""}"
+      data-prompt="${clickable ? escapeAttr(app.investigate_prompt) : ""}">
+      <div class="app-card-header">
+        <div>
+          <h3>App: ${escapeHtml(app.app)}</h3>
+          ${host}
+          <div class="ns">${escapeHtml(app.namespace)}${app.workload_kind ? " · " + escapeHtml(app.workload_kind) : ""}</div>
+        </div>
+        <span class="status-pill ${app.overall_status}">${statusLabel(app.overall_status)}${degraded}</span>
+      </div>
+      ${changeHtml}
+      ${app.insight ? `<div class="app-insight">${escapeHtml(app.insight)}</div>` : ""}
+      <div class="flow-tree">${tree}</div>
+    </div>`;
+  }).join("");
+
+  document.querySelectorAll(".flow-line.expandable").forEach((line) => {
+    line.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = line.dataset.hopToggle;
+      const wrap = document.getElementById("hop-wrap-" + id);
+      if (!wrap) return;
+      const opening = wrap.style.display === "none";
+      wrap.style.display = opening ? "" : "none";
+      if (opening) {
+        expandedHops.add(id);
+      } else {
+        expandedHops.delete(id);
+      }
+      const detail = line.querySelector(".hop-detail");
+      if (detail) {
+        detail.textContent = detail.textContent.replace(/ [▾▴]$/, "") + (opening ? " ▴" : " ▾");
+      }
+    });
+  });
+
+  document.querySelectorAll(".hop-cmd button.copy").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cmd = btn.dataset.cmd;
+      navigator.clipboard.writeText(cmd).then(() => {
+        btn.textContent = "Copied";
+        btn.classList.add("copied");
+        setTimeout(() => { btn.textContent = "Copy"; btn.classList.remove("copied"); }, 1500);
+      });
+    });
+  });
+
+  document.querySelectorAll(".app-card.clickable").forEach((card) => {
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".flow-line") || e.target.closest(".hop-evidence") || e.target.closest("button")) return;
+      const prompt = card.dataset.prompt;
+      if (!prompt) return;
+      showView("chat");
+      $("input").value = prompt;
+      $("input").focus();
+    });
+  });
+}
+
+function renderAppSummary(summary) {
+  if (!summary) {
+    $("appSummaryRow").innerHTML = "";
+    return;
+  }
+  $("appSummaryRow").innerHTML = Object.entries(summary)
+    .filter(([, count]) => count > 0)
+    .map(([status, count]) =>
+      `<span class="summary-chip">${statusLabel(status)}: ${count}</span>`
+    )
+    .join("");
+}
+
+function renderConnectionBanner(conn) {
+  const banner = $("connectionBanner");
+  if (!conn || conn.reachable) {
+    banner.style.display = "none";
+    banner.textContent = "";
+    return;
+  }
+  const msg = (conn.message || "Cluster not reachable").replace(/\s+/g, " ").trim();
+  banner.style.display = "";
+  banner.innerHTML =
+    "<strong>Session expired.</strong> The OpenShift token in your kubeconfig is no longer valid, " +
+    "so the dashboard cannot list apps. " +
+    escapeHtml(msg) +
+    "<br/>1. Run <code>oc login https://api.rm3.7wse.p1.openshiftapps.com:6443</code> " +
+    "(browser or token)<br/>2. Confirm: <code>oc whoami</code><br/>3. Click <strong>Refresh</strong> above — " +
+    "the agent reads your updated kubeconfig automatically.";
+}
+
+async function loadDashboardData({ force = false } = {}) {
+  if (dashboardLoadInFlight && !force) return;
+
+  const loadId = ++dashboardLoadSeq;
+  dashboardLoadInFlight = true;
+
+  try {
+    const filterQs = `filter=${encodeURIComponent(appFilter)}`;
+    const probeQs = probeRoutes ? "&probe=true" : "";
+    const [conn, appsReport, clusterReport] = await Promise.all([
+      fetchJson("/api/connection/status"),
+      fetchJson(`/api/apps/flows?${filterQs}${probeQs}`),
+      fetchJson("/api/health?scope=cluster"),
+    ]);
+
+    if (loadId !== dashboardLoadSeq) return;
+
+    const meta = $("dashboardMeta");
+    renderConnectionBanner(conn);
+    const version = conn.cluster_version || clusterReport.cluster_version || "unknown";
+    meta.textContent =
+      `${conn.mode} · ${conn.reachable ? "connected" : "not connected"} · ` +
+      `${version} · updated ${new Date(appsReport.generated_at).toLocaleTimeString()}`;
+
+    renderAppSummary(appsReport.summary);
+    renderAppFlows(appsReport.apps || []);
+    renderHealthSummary(clusterReport.summary);
+    renderHealthChecks(clusterReport.checks || []);
+    dashboardHasData = true;
+
+    const pill = $("healthPill");
+    pill.style.display = "";
+    const appSummary = appsReport.summary || {};
+    const clusterSummary = clusterReport.summary || {};
+    const fail = (appSummary.fail || 0) + (clusterSummary.fail_count || 0);
+    const warn = (appSummary.warn || 0) + (clusterSummary.warn_count || 0);
+    const worst = fail ? "fail" : warn ? "warn" : (appSummary.no_access || clusterSummary.no_access_count) ? "no_access" : "pass";
+    pill.className = "health-pill " + worst;
+    pill.textContent = worst === "pass" ? "healthy" : statusLabel(worst);
+  } catch (e) {
+    if (loadId !== dashboardLoadSeq) return;
+    const meta = $("dashboardMeta");
+    if (dashboardHasData) {
+      meta.textContent = `Update failed — showing last data (${e.message})`;
+    } else {
+      meta.textContent = "Dashboard load failed: " + e.message;
+      $("appGrid").innerHTML = '<div class="hint">Could not load /api/apps/flows</div>';
+      $("checkGrid").innerHTML = '<div class="hint">Could not load /api/health</div>';
+    }
+  } finally {
+    if (loadId === dashboardLoadSeq) {
+      dashboardLoadInFlight = false;
+    }
+  }
+}
+
+async function loadHealthReport() {
+  await loadDashboardData();
+}
+
+showView("dashboard");
+
 // ---------- tabs ----------
 document.querySelectorAll(".tabs button").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -217,15 +877,108 @@ document.querySelectorAll(".tabs button").forEach((btn) => {
 });
 
 // ---------- chat ----------
-function addMsg(role, content, turn) {
+function sectionClass(name) {
+  const n = name.toLowerCase();
+  if (n.includes("finding")) return "finding";
+  if (n.includes("evidence")) return "evidence";
+  if (n.includes("assessment")) return "assessment";
+  if (n.includes("next")) return "steps";
+  if (n.includes("risk")) return "risk";
+  return "";
+}
+
+function renderReportBody(body, content) {
+  if (!/^##\s/m.test(content)) {
+    body.textContent = content;
+    return;
+  }
+  body.className = "report-body";
+  const chunks = content.split(/\n(?=## )/);
+  for (const chunk of chunks) {
+    const trimmed = chunk.trim();
+    if (!trimmed) continue;
+    const match = trimmed.match(/^##\s+(.+?)\n?([\s\S]*)$/);
+    if (!match) {
+      const fallback = document.createElement("div");
+      fallback.className = "report-content";
+      fallback.textContent = trimmed;
+      body.appendChild(fallback);
+      continue;
+    }
+    const section = document.createElement("section");
+    const cls = sectionClass(match[1]);
+    section.className = "report-section" + (cls ? " " + cls : "");
+    const heading = document.createElement("h3");
+    heading.textContent = match[1];
+    const text = document.createElement("div");
+    text.className = "report-content";
+    text.textContent = match[2].trim();
+    section.append(heading, text);
+    body.appendChild(section);
+  }
+}
+
+function renderSuggestedActions(container, actions) {
+  if (!actions || !actions.length) return;
+  const wrap = document.createElement("div");
+  wrap.className = "suggested-actions";
+  const heading = document.createElement("h4");
+  heading.textContent = "Suggested commands";
+  wrap.appendChild(heading);
+  for (const item of actions) {
+    const card = document.createElement("div");
+    card.className = "action-card";
+    const title = document.createElement("div");
+    title.className = "action-title";
+    title.textContent = item.action + " · " + item.risk;
+    const reason = document.createElement("div");
+    reason.className = "action-reason";
+    reason.textContent = item.reason;
+    const row = document.createElement("div");
+    row.className = "action-row";
+    const code = document.createElement("code");
+    code.textContent = item.command;
+    const btn = document.createElement("button");
+    btn.className = "copy";
+    btn.type = "button";
+    btn.textContent = "Copy";
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(item.command);
+        btn.textContent = "Copied";
+        btn.classList.add("copied");
+        setTimeout(() => {
+          btn.textContent = "Copy";
+          btn.classList.remove("copied");
+        }, 1500);
+      } catch (e) {
+        btn.textContent = "Failed";
+      }
+    });
+    row.append(code, btn);
+    card.append(title, reason, row);
+    wrap.appendChild(card);
+  }
+  container.appendChild(wrap);
+}
+
+function addMsg(role, content, opts) {
+  const options = typeof opts === "number" ? { turn: opts } : (opts || {});
   $("hint")?.remove();
   const div = document.createElement("div");
   div.className = "msg " + role;
   const meta = document.createElement("div");
   meta.className = "meta";
-  meta.textContent = (role === "user" ? "you" : "agent") + (turn ? " · turn " + turn : "");
+  meta.textContent =
+    (role === "user" ? "you" : "agent") +
+    (options.turn ? " · turn " + options.turn : "");
   const body = document.createElement("div");
-  body.textContent = content;
+  if (role === "assistant") {
+    renderReportBody(body, content);
+    renderSuggestedActions(body, options.suggestedActions);
+  } else {
+    body.textContent = content;
+  }
   div.append(meta, body);
   $("messages").appendChild(div);
   $("messages").scrollTop = $("messages").scrollHeight;
@@ -275,7 +1028,7 @@ function handleEvent(evt, data, ctx) {
   } else if (evt === "answer") {
     if (!ctx.finished) {
       ctx.progress.remove();
-      addMsg("assistant", data.text);
+      addMsg("assistant", data.text, { suggestedActions: data.suggested_actions || [] });
       ctx.finished = true;
     }
   } else if (evt === "done") {
@@ -350,7 +1103,7 @@ async function restoreHistory() {
     if (state.messages_recent && state.messages_recent.length) {
       $("hint")?.remove();
       for (const m of state.messages_recent) {
-        addMsg(m.role === "user" ? "user" : "assistant", m.content, m.turn);
+        addMsg(m.role === "user" ? "user" : "assistant", m.content, { turn: m.turn });
       }
       renderState(state);
     }

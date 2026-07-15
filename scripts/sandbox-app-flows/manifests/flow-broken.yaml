@@ -1,0 +1,98 @@
+# App 3 — failed recent deploy: misconfigured container env (missing ConfigMap key)
+# Deployment stays 0/N ready; Service and Route exist but no healthy endpoints.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flow-broken-config
+  labels:
+    app: flow-broken
+    demo.ocp-agent.io/scenario: misconfigured
+data:
+  APP_MODE: "production"
+  # DATABASE_URL intentionally omitted — deployment references missing key
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flow-broken
+  labels:
+    app: flow-broken
+    demo.ocp-agent.io/scenario: misconfigured
+  annotations:
+    demo.ocp-agent.io/description: "Recent deploy with bad config — container cannot start (missing env key)."
+    kubernetes.io/change-cause: "demo deploy v2 — misconfigured DATABASE_URL reference"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: flow-broken
+  template:
+    metadata:
+      labels:
+        app: flow-broken
+        demo.ocp-agent.io/scenario: misconfigured
+    spec:
+      containers:
+        - name: app
+          image: registry.redhat.io/ubi9/ubi-minimal:latest
+          command:
+            - sh
+            - -c
+            - |
+              echo "Starting with DATABASE_URL=$DATABASE_URL"
+              exec sleep 3600
+          env:
+            - name: APP_MODE
+              valueFrom:
+                configMapKeyRef:
+                  name: flow-broken-config
+                  key: APP_MODE
+            - name: DATABASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: flow-broken-config
+                  key: DATABASE_URL
+          ports:
+            - containerPort: 8080
+              name: http
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flow-broken
+  labels:
+    app: flow-broken
+    demo.ocp-agent.io/scenario: misconfigured
+spec:
+  selector:
+    app: flow-broken
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: flow-broken
+  labels:
+    app: flow-broken
+    demo.ocp-agent.io/scenario: misconfigured
+spec:
+  to:
+    kind: Service
+    name: flow-broken
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
