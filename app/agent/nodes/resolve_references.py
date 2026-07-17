@@ -29,13 +29,49 @@ _INSTRUCTIONAL_FIRST_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
+# Dashboard / SRE phrasing — not session pronouns.
+_FALSE_THIS_RE = re.compile(
+    r"\bthis\s+(app|application|namespace|service|route|deployment|pod|workload|cluster)\b",
+    re.IGNORECASE,
+)
+_FALSE_OTHER_RE = re.compile(
+    r"\bother\s+(apps?|applications?|workloads?|pods?|services?|namespaces?)\b",
+    re.IGNORECASE,
+)
+# Explicit subject already named — no session memory resolution needed.
+_EXPLICIT_SUBJECT_RE = re.compile(
+    r"(?:"
+    r"Investigate\s+ONLY\s+app\s+['\"][^'\"]+['\"]"
+    r"|\bapp=([a-z0-9][a-z0-9-]{1,62})"
+    r"|\b(?:pod|deployment|service|route)\s+['\"]?[a-z0-9][a-z0-9-]{1,62}"
+    r")",
+    re.IGNORECASE,
+)
 
 
 def _reference_words(question: str) -> set[str]:
     words = {m.lower() for m in _REFERENCE_RE.findall(question)}
     if "first" in words and _INSTRUCTIONAL_FIRST_RE.search(question):
         words.discard("first")
+    # "other apps" is SRE scoping language, never "the other math result"
+    if "other" in words and _FALSE_OTHER_RE.search(question):
+        residual = _FALSE_OTHER_RE.sub(" ", question)
+        if not re.search(r"\bother\b", residual, re.IGNORECASE):
+            words.discard("other")
+    # "this app" only ignored when the app is already named explicitly
+    if (
+        "this" in words
+        and _has_explicit_subject(question)
+        and _FALSE_THIS_RE.search(question)
+    ):
+        residual = _FALSE_THIS_RE.sub(" ", question)
+        if not re.search(r"\bthis\b", residual, re.IGNORECASE):
+            words.discard("this")
     return words
+
+
+def _has_explicit_subject(question: str) -> bool:
+    return bool(_EXPLICIT_SUBJECT_RE.search(question))
 
 
 def _hint(entity: Entity, confidence: float, reason: str) -> ResolutionHint:
@@ -47,6 +83,10 @@ def resolve(question: str, subjects: list[Entity]) -> tuple[list[ResolutionHint]
 
     confidence 1.0 = nothing to resolve; < threshold = ambiguous/unresolvable.
     """
+    # Dashboard investigate cards already name the app — never ask for clarification.
+    if _has_explicit_subject(question):
+        return [], 1.0
+
     words = _reference_words(question)
     if not words:
         return [], 1.0

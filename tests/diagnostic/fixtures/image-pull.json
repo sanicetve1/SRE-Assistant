@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "namespace": "app-backend",
+  "app": "payments",
+  "expected_root_cause": "image_pull",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "fail", "detail": "0 ready backends"},
+    {"hop": "workload", "status": "warn", "detail": "Deployment 0/1 ready"},
+    {"hop": "pods", "status": "fail", "detail": "ImagePullBackOff"},
+    {"hop": "container", "status": "fail", "detail": "Cannot pull image"}
+  ],
+  "workload": {
+    "kind": "Deployment",
+    "name": "payments",
+    "desired": 1,
+    "ready": 0
+  },
+  "pods": [
+    {
+      "name": "payments-abc123-xyz",
+      "phase": "Pending",
+      "ready": false,
+      "symptoms": ["ImagePullBackOff"]
+    }
+  ],
+  "events": [
+    {
+      "reason": "Failed",
+      "message": "Failed to pull image \"quay.io/example/payments:missing\": not found",
+      "involved_name": "payments-abc123-xyz",
+      "type": "Warning"
+    }
+  ],
+  "resources": {},
+  "evidence_refs": ["fixture:image-pull"]
+}

@@ -40,6 +40,10 @@ async def test_investigation_turn_extracts_failing_pod(store, ocp_env):
             tool_call(
                 "ocp-mcp__pods_list", {"namespace": "app-backend"}, "call_1"
             ),
+            # Force-gathering may request logs/events/get before accepting an answer
+            answer("continuing"),
+            answer("continuing"),
+            answer("continuing"),
             answer("redis-abc in app-backend is in CrashLoopBackOff."),
         ]
     )
@@ -73,6 +77,7 @@ async def test_follow_up_pod_memory_in_prompt(store, ocp_env):
                     {"name": "payment-service-xyz", "namespace": "app-backend"},
                 ),
                 answer("Pod is running."),
+                answer("Pod is running."),
             ]
         ),
     )
@@ -88,6 +93,7 @@ async def test_follow_up_pod_memory_in_prompt(store, ocp_env):
                 "ocp-mcp__pods_get",
                 {"name": "payment-service-xyz", "namespace": "app-backend"},
             ),
+            answer("Memory request is 512Mi."),
             answer("Memory request is 512Mi."),
         ]
     )

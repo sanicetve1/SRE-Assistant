@@ -81,6 +81,7 @@ def events_from_update(
                     {
                         "text": state["final_answer"],
                         "suggested_actions": state.get("suggested_actions") or [],
+                        "diagnosis": state.get("diagnosis"),
                     },
                 )
             )

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "namespace": "sanicetve1-dev",
+  "app": "flow-degraded",
+  "expected_root_cause": "traffic_http_error",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "traffic", "status": "warn", "detail": "3/5 OK (2x HTTP 500)"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "ok", "detail": "2 ready backends"},
+    {"hop": "workload", "status": "ok", "detail": "StatefulSet 2/2 ready"},
+    {"hop": "pods", "status": "ok", "detail": "2 Running"},
+    {"hop": "container", "status": "warn", "detail": "Readiness intermittent / app errors"}
+  ],
+  "workload": {
+    "kind": "StatefulSet",
+    "name": "flow-degraded",
+    "desired": 2,
+    "ready": 2
+  },
+  "pods": [
+    {
+      "name": "flow-degraded-0",
+      "phase": "Running",
+      "ready": true,
+      "symptoms": []
+    },
+    {
+      "name": "flow-degraded-1",
+      "phase": "Running",
+      "ready": true,
+      "symptoms": []
+    }
+  ],
+  "events": [],
+  "resources": {},
+  "evidence_refs": ["fixture:flow-degraded-readiness"]
+}

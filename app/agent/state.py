@@ -36,17 +36,19 @@ class Fact(TypedDict):
     turn: int
 
 
-class Message(TypedDict):
-    role: str  # "user" | "assistant"
-    content: str
-    turn: int
-
-
 class SuggestedAction(TypedDict):
     action: str
     command: str
     reason: str
     risk: str  # "read-only" in Phase 11
+
+
+class Message(TypedDict, total=False):
+    role: str  # "user" | "assistant"
+    content: str
+    turn: int
+    # Optional: persisted with assistant replies so UI can restore Copy cards
+    suggested_actions: list[SuggestedAction]
 
 
 class AgentState(TypedDict):
@@ -71,6 +73,10 @@ class AgentState(TypedDict):
     status: str  # "gathering" | "answering" | "clarifying" | "done"
     final_answer: str | None
     suggested_actions: list[SuggestedAction]
+    # Diagnostic engine (D03+) — None when mode=off or skipped
+    diagnosis: dict[str, Any] | None
+    diagnosis_seed: dict[str, Any] | None
+    diagnostic_probe_count: int
 
 
 def create_initial_state() -> AgentState:
@@ -92,6 +98,9 @@ def create_initial_state() -> AgentState:
         status="done",
         final_answer=None,
         suggested_actions=[],
+        diagnosis=None,
+        diagnosis_seed=None,
+        diagnostic_probe_count=0,
     )
 
 
@@ -107,6 +116,9 @@ def reset_run_scope(state: AgentState) -> AgentState:
     state["status"] = "done"
     state["final_answer"] = None
     state["suggested_actions"] = []
+    state["diagnosis"] = None
+    # Keep diagnosis_seed for the turn if set before graph run; cleared by caller
+    state["diagnostic_probe_count"] = 0
     return state
 
 
@@ -117,13 +129,19 @@ def primary_subject(state: AgentState) -> Entity | None:
 
 
 def append_message(
-    state: AgentState, role: str, content: str, max_messages: int | None = None
+    state: AgentState,
+    role: str,
+    content: str,
+    max_messages: int | None = None,
+    *,
+    suggested_actions: list[SuggestedAction] | None = None,
 ) -> AgentState:
     """Append a message to messages_recent, enforcing the retention limit (FIFO)."""
     limit = max_messages if max_messages is not None else MESSAGES_RECENT_MAX
-    state["messages_recent"].append(
-        Message(role=role, content=content, turn=state["turn_count"])
-    )
+    msg: Message = Message(role=role, content=content, turn=state["turn_count"])
+    if suggested_actions:
+        msg["suggested_actions"] = list(suggested_actions)
+    state["messages_recent"].append(msg)
     if len(state["messages_recent"]) > limit:
         dropped = len(state["messages_recent"]) - limit
         state["messages_recent"] = state["messages_recent"][dropped:]

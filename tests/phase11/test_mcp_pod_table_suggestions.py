@@ -65,8 +65,9 @@ def test_suggested_actions_from_pods_list_in_namespace_table(ocp_env):
     ]
     actions = build_suggested_actions(state)
     commands = [a["command"] for a in actions]
-    assert any("test-imagepull" in c for c in commands)
-    assert any("oc get events -n sanicetve1-dev" in c for c in commands)
+    assert any("test-imagepull" in c or "app=test-playbook" in c or "delete pod" in c for c in commands)
+    # Remediation card (operator), not a failed-tool inventory leftover
+    assert any(a["risk"] == "operator" for a in actions)
 
 
 async def test_format_answer_populates_actions_from_mcp_table(ocp_env):

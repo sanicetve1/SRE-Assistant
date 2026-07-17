@@ -60,6 +60,48 @@ DASHBOARD_PROBE_INSECURE: bool = _env("DASHBOARD_PROBE_INSECURE", "true").lower(
     "yes",
 }
 
+# --- Diagnostic engine (D01+): off | shadow | gather | full — default off ---
+DIAGNOSTIC_ENGINE_MODE: str = _env("DIAGNOSTIC_ENGINE_MODE", "off")
+DIAGNOSTIC_MIN_CONFIDENCE: float = float(
+    _env("DIAGNOSTIC_MIN_CONFIDENCE", "0.85")
+)
+DIAGNOSTIC_MAX_PROBES: int = int(_env("DIAGNOSTIC_MAX_PROBES", "5"))
+DIAGNOSTIC_USE_DASHBOARD_SEED: bool = _env(
+    "DIAGNOSTIC_USE_DASHBOARD_SEED", "true"
+).lower() in {"1", "true", "yes"}
+DIAGNOSTIC_STRICT_SCOPE: bool = _env(
+    "DIAGNOSTIC_STRICT_SCOPE", "true"
+).lower() in {"1", "true", "yes"}
+
+# --- Dashboard-first diagnosis (DD1+): run the deterministic engine at scan
+# time and attach a `diagnosis` to each app card. Default off = unchanged. ---
+DASHBOARD_DIAGNOSIS: bool = _env("DASHBOARD_DIAGNOSIS", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+# DD3: seconds between background dashboard scans and cache TTL. 0 = disabled
+# (no background scan; each request scans live — today's behavior).
+DASHBOARD_SCAN_INTERVAL_SEC: int = int(_env("DASHBOARD_SCAN_INTERVAL_SEC", "0"))
+# DD4: bounded LLM assist for apps the deterministic engine leaves inconclusive.
+# Runs only inside the background scan (never on the request path). Default off.
+DASHBOARD_LLM_FALLBACK: bool = _env("DASHBOARD_LLM_FALLBACK", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+DASHBOARD_LLM_FALLBACK_MAX_APPS: int = int(
+    _env("DASHBOARD_LLM_FALLBACK_MAX_APPS", "3")
+)
+
+# --- App card enrichment (AE1+): attach pod/app metrics + full OCP resource
+# inventory to each app card. Default off = report byte-identical to today. ---
+APP_CARD_ENRICHMENT: bool = _env("APP_CARD_ENRICHMENT", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+
 
 def llm_configured() -> bool:
     """True when an API key is present and LLM mode can be used."""

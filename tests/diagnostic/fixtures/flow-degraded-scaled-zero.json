@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "namespace": "sanicetve1-dev",
+  "app": "flow-degraded",
+  "expected_root_cause": "scaled_to_zero",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "fail", "detail": "0 ready (no backends)"},
+    {"hop": "workload", "status": "fail", "detail": "StatefulSet 0/0 ready"},
+    {"hop": "pods", "status": "fail", "detail": "No matching pods"}
+  ],
+  "workload": {
+    "kind": "StatefulSet",
+    "name": "flow-degraded",
+    "desired": 0,
+    "ready": 0
+  },
+  "pods": [],
+  "events": [],
+  "resources": {},
+  "evidence_refs": ["fixture:flow-degraded-scaled-zero"]
+}

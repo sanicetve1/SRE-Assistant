@@ -31,6 +31,10 @@ class AppFlowClient(Protocol):
     def list_statefulsets(self, namespace: str) -> list[dict]: ...
     def list_events(self, namespace: str) -> list[dict]: ...
 
+    # AE3+ — optional enrichment reads; scanner calls these via getattr so a
+    # client that does not implement them degrades gracefully.
+    def list_pod_metrics(self, namespace: str) -> list[dict]: ...
+
 
 class AppFlowScanner:
     def __init__(
@@ -115,6 +119,8 @@ class AppFlowScanner:
         deployments = {d["metadata"]["name"]: d for d in deployments_list}
         statefulsets = {s["metadata"]["name"]: s for s in statefulsets_list}
 
+        enrich_ctx = _build_enrichment_context(client, namespace)
+
         seen: set[str] = set()
         reports: list[AppFlowReport] = []
 
@@ -134,6 +140,8 @@ class AppFlowScanner:
                     deployments=deployments,
                     statefulsets=statefulsets,
                     events=events,
+                    client=client,
+                    enrich_ctx=enrich_ctx,
                 )
             )
 
@@ -154,6 +162,8 @@ class AppFlowScanner:
                     deployments=deployments,
                     statefulsets=statefulsets,
                     events=events,
+                    client=client,
+                    enrich_ctx=enrich_ctx,
                 )
             )
 
@@ -171,6 +181,8 @@ class AppFlowScanner:
         deployments: dict[str, dict],
         statefulsets: dict[str, dict],
         events: list[dict],
+        client: AppFlowClient | None = None,
+        enrich_ctx: object | None = None,
     ) -> AppFlowReport:
         workload_kind, workload = _find_workload(app_name, deployments, statefulsets)
         matched_pods = _pods_for_service(service, pods) if service else []
@@ -198,7 +210,6 @@ class AppFlowScanner:
         )
 
         overall = _worst_status(h.status for h in hops)
-        prompt = _investigate_prompt(namespace, app_name, hops, matched_pods)
         insight = build_insight(hops, matched_pods, app_events) if overall in {"fail", "warn"} else None
         change_ctx = build_change_context(
             workload_kind=workload_kind,
@@ -208,6 +219,44 @@ class AppFlowScanner:
             app_failing=overall in {"fail", "warn"},
         )
         http_degraded = _is_http_degraded(hops)
+        prompt = _investigate_prompt(
+            namespace,
+            app_name,
+            hops,
+            matched_pods,
+            insight=insight,
+            change_context=change_ctx,
+        )
+        seed = _investigate_seed(
+            namespace=namespace,
+            app_name=app_name,
+            hops=hops,
+            matched_pods=matched_pods,
+            change_context=change_ctx,
+            overall_status=overall,
+            workload_kind=workload_kind,
+        )
+        diagnosis = _scan_diagnosis(
+            namespace=namespace,
+            app_name=app_name,
+            hops=hops,
+            matched_pods=matched_pods,
+            app_events=app_events,
+            workload_kind=workload_kind,
+            workload=workload,
+            overall_status=overall,
+        )
+        enrichment = _scan_enrichment(
+            client=client,
+            namespace=namespace,
+            app_name=app_name,
+            matched_pods=matched_pods,
+            workload_kind=workload_kind,
+            workload=workload,
+            app_events=app_events,
+            route=route,
+            ctx=enrich_ctx,
+        )
 
         return AppFlowReport(
             app=app_name,
@@ -222,6 +271,9 @@ class AppFlowScanner:
             overall_status=overall,
             hops=hops,
             investigate_prompt=prompt,
+            investigate_seed=seed,
+            diagnosis=diagnosis,
+            enrichment=enrichment,
         )
 
     def _hop_traffic(self, route: dict | None) -> AppFlowHop | None:
@@ -421,6 +473,137 @@ def _endpoint_counts(endpoints: dict | None) -> tuple[int, int]:
     return ready, not_ready
 
 
+def _scan_diagnosis(
+    *,
+    namespace: str,
+    app_name: str,
+    hops: list[AppFlowHop],
+    matched_pods: list[dict],
+    app_events: list[dict],
+    workload_kind: str | None,
+    workload: dict | None,
+    overall_status: str,
+) -> dict | None:
+    """DD1: run the deterministic engine at scan time (flag-gated).
+
+    Returns ``Diagnosis.model_dump()`` when ``DASHBOARD_DIAGNOSIS`` is on,
+    else ``None`` (byte-identical report to today). Never raises into the scan.
+    """
+    if not getattr(app_config, "DASHBOARD_DIAGNOSIS", False):
+        return None
+    try:
+        from app.diagnostic import build_scan_snapshot, diagnose
+
+        snap = build_scan_snapshot(
+            namespace=namespace,
+            app=app_name,
+            hops=hops,
+            pods=matched_pods,
+            events=app_events,
+            workload_kind=workload_kind,
+            workload=workload,
+        )
+        return diagnose(snap).model_dump()
+    except Exception:
+        logger.exception("scan-time diagnosis failed for %s/%s", namespace, app_name)
+        return None
+
+
+def _build_enrichment_context(client: AppFlowClient, namespace: str) -> object | None:
+    """AE: fetch per-namespace reads once for enrichment (flag-gated).
+
+    Returns ``None`` when the flag is off. AE2 needs no extra reads (pod basics
+    + rollout come from data already fetched), so this returns a bare context;
+    later phases populate it with metrics / configmaps / secrets / pvcs / etc.
+    """
+    if not getattr(app_config, "APP_CARD_ENRICHMENT", False):
+        return None
+    try:
+        from app.scanner.enrichment.context import build_context
+
+        return build_context(client, namespace)
+    except Exception:
+        logger.exception("enrichment context build failed for %s", namespace)
+        return None
+
+
+def _scan_enrichment(
+    *,
+    client: AppFlowClient | None,
+    namespace: str,
+    app_name: str,
+    matched_pods: list[dict],
+    workload_kind: str | None,
+    workload: dict | None,
+    app_events: list[dict],
+    route: dict | None,
+    ctx: object | None,
+) -> "AppEnrichment | None":
+    """AE: build the app card enrichment payload (flag-gated, best-effort).
+
+    Returns ``None`` when ``APP_CARD_ENRICHMENT`` is off (report unchanged).
+    Never raises into the scan.
+    """
+    if not getattr(app_config, "APP_CARD_ENRICHMENT", False):
+        return None
+    try:
+        from app.scanner.enrichment.builder import build_enrichment
+
+        return build_enrichment(
+            app_name=app_name,
+            matched_pods=matched_pods,
+            workload_kind=workload_kind,
+            workload=workload,
+            app_events=app_events,
+            route=route,
+            ctx=ctx,
+        )
+    except Exception:
+        logger.exception("scan-time enrichment failed for %s", namespace)
+        return None
+
+
+def _investigate_seed(
+    *,
+    namespace: str,
+    app_name: str,
+    hops: list[AppFlowHop],
+    matched_pods: list[dict],
+    change_context,
+    overall_status: str,
+    workload_kind: str | None,
+) -> dict | None:
+    """Structured diagnostic seed for chat investigate (D06)."""
+    from app import config as app_config
+
+    if not getattr(app_config, "DIAGNOSTIC_USE_DASHBOARD_SEED", True):
+        return None
+    try:
+        from app.diagnostic.snapshot import snapshot_from_app_flow
+
+        payload = {
+            "app": app_name,
+            "namespace": namespace,
+            "workload_kind": workload_kind,
+            "overall_status": overall_status,
+            "hops": [h.model_dump() for h in hops],
+            "change_context": (
+                change_context.model_dump()
+                if change_context is not None and hasattr(change_context, "model_dump")
+                else change_context
+            ),
+            "pod_names": [
+                p.get("metadata", {}).get("name")
+                for p in matched_pods
+                if p.get("metadata", {}).get("name")
+            ],
+        }
+        snap = snapshot_from_app_flow(payload)
+        return snap.model_dump() if snap else None
+    except Exception:
+        return None
+
+
 def _route_admitted(route: dict) -> bool:
     for ing in route.get("status", {}).get("ingress") or []:
         for cond in ing.get("conditions") or []:
@@ -446,20 +629,51 @@ def _investigate_prompt(
     app_name: str,
     hops: list[AppFlowHop],
     pods: list[dict],
+    *,
+    insight: str | None = None,
+    change_context=None,
 ) -> str | None:
     failing_hops = [h for h in hops if h.status in {"fail", "warn"}]
     if not failing_hops:
         return None
-    bad_pod = next((p["metadata"]["name"] for p in pods if _pod_status_label(p) not in {"Running", "Completed", "Succeeded"}), None)
-    if bad_pod:
-        return (
-            f"Investigate app {app_name} in {namespace}. "
-            f"Focus on pod {bad_pod}. List pods and events, then summarize findings."
+
+    hop_lines = "; ".join(f"{h.label}={h.status} ({h.detail})" for h in failing_hops[:6])
+    bad_pods = [
+        p["metadata"]["name"]
+        for p in pods
+        if _pod_status_label(p) not in {"Running", "Completed", "Succeeded"}
+    ]
+    lines = [
+        f"Investigate ONLY app '{app_name}' in namespace '{namespace}'.",
+        f"Scope: resources labeled app={app_name} (pods, Service, Route, Endpoints).",
+        "Do NOT use other apps in the same namespace as evidence "
+        "(ignore neighbors like flow-healthy unless the user asks).",
+        f"Dashboard failing hops: {hop_lines}.",
+    ]
+    if insight:
+        lines.append(f"Dashboard insight: {insight}")
+    if change_context is not None:
+        summary = getattr(change_context, "summary_line", None)
+        text = summary() if callable(summary) else None
+        if text:
+            lines.append(f"Workload context: {text}")
+    if bad_pods:
+        lines.append(
+            "Focus pods: "
+            + ", ".join(bad_pods[:4])
+            + ". Use pods_list/pods_get/events_list scoped to these names or label "
+            f"app={app_name}, then summarize CreateContainerConfigError / endpoints / route."
         )
-    return (
-        f"Investigate app {app_name} in {namespace}. "
-        f"Check route, service endpoints, and pod status. List pods and events, then answer."
+    else:
+        lines.append(
+            f"List pods and events for label app={app_name} only; "
+            "check route, service selectors, and endpoints for this app, then answer."
+        )
+    lines.append(
+        "In Finding/Evidence, cite only this app's resources. "
+        "Suggested oc commands must target this app's pods/services/routes."
     )
+    return " ".join(lines)
 
 
 def _worst_status(statuses) -> HopStatus:

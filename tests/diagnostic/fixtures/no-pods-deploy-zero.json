@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "namespace": "app-backend",
+  "app": "web",
+  "expected_root_cause": "scaled_to_zero",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "fail", "detail": "0 ready backends"},
+    {"hop": "workload", "status": "fail", "detail": "Deployment 0/0 ready"},
+    {"hop": "pods", "status": "fail", "detail": "No matching pods"}
+  ],
+  "workload": {
+    "kind": "Deployment",
+    "name": "web",
+    "desired": 0,
+    "ready": 0
+  },
+  "pods": [],
+  "events": [],
+  "resources": {},
+  "evidence_refs": ["fixture:no-pods-deploy-zero"]
+}

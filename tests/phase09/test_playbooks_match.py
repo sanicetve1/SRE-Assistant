@@ -85,5 +85,16 @@ def test_unknown_facts_return_empty():
     assert match_playbooks(facts) == []
 
 
-def test_tier1_catalog_has_six_entries():
-    assert len(PLAYBOOKS) == 6
+def test_matches_container_config_error():
+    facts = [
+        _fact("sanicetve1-dev/flow-broken-abc", "symptom", "CreateContainerConfigError"),
+        _fact("sanicetve1-dev/flow-broken-abc", "severity", "high"),
+        _fact("sanicetve1-dev/flow-broken-abc", "phase", "Pending"),
+    ]
+    ids = [p.id for p in match_playbooks(facts)]
+    assert "container_config_error" in ids
+    assert "healthy_no_failure" not in ids
+
+
+def test_tier1_catalog_has_seven_entries():
+    assert len(PLAYBOOKS) == 7

@@ -24,7 +24,14 @@ def make_save_session(store: SessionStore, fact_extractor: FactExtractor | None 
         )
 
         append_message(state, role="user", content=state["current_question"])
-        append_message(state, role="assistant", content=assistant_reply)
+        # Persist copy-command cards on the assistant message before run-scope reset
+        # clears state["suggested_actions"] (otherwise UI loses them on reload/tab sync).
+        append_message(
+            state,
+            role="assistant",
+            content=assistant_reply,
+            suggested_actions=state.get("suggested_actions") or None,
+        )
 
         # Phase 4: structured session memory from this turn's tool evidence
         if fact_extractor is not None and state["evidence_this_turn"]:

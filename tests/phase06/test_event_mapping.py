@@ -39,7 +39,16 @@ def test_format_answer_maps_to_answer_or_clarification():
     events = events_from_update(
         "format_answer", _state(final_answer="It is 8.", status="answering"), tracker
     )
-    assert events == [("answer", {"text": "It is 8.", "suggested_actions": []})]
+    assert events == [
+        (
+            "answer",
+            {
+                "text": "It is 8.",
+                "suggested_actions": [],
+                "diagnosis": None,
+            },
+        )
+    ]
     assert tracker.answered
 
     hints = [

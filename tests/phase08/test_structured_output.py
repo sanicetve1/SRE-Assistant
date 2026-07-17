@@ -21,8 +21,9 @@ def ocp_env(monkeypatch):
 def test_ocp_prompt_requires_report_sections():
     assert "## Finding" in OCP_SYSTEM_PROMPT
     assert "## Evidence" in OCP_SYSTEM_PROMPT
-    assert "## Suggested next steps" in OCP_SYSTEM_PROMPT
+    assert "## Operator actions" in OCP_SYSTEM_PROMPT
     assert "## Risk" in OCP_SYSTEM_PROMPT
+    assert "YOU run every allowed read tool" in OCP_SYSTEM_PROMPT
 
 
 def test_normalize_wraps_unstructured_tool_answer():
@@ -38,7 +39,7 @@ def test_normalize_leaves_structured_answer():
         "## Finding\nAll pods running.\n\n"
         "## Evidence\n- pod-a Running\n\n"
         "## Assessment\nHealthy.\n\n"
-        "## Suggested next steps\n1. None.\n\n"
+        "## Operator actions\nNone\n\n"
         "## Risk\nread-only"
     )
     out = normalize_ocp_report(structured, used_tools=True)

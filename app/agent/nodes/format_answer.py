@@ -6,6 +6,7 @@ Three paths:
 - fallback (Phase 3): iteration cap hit with evidence but no answer
 
 Structured findings arrive with the OCP profile in Phase 7.
+Diagnostic engine (D03+): shadow attaches diagnosis; full binds report/suggestions.
 """
 
 import logging
@@ -21,6 +22,10 @@ from app.agent.report_format import (
 )
 from app.agent.state import AgentState
 from app.agent.suggested_actions import build_suggested_actions
+from app.diagnostic.modes import engine_binds_verdict, engine_enabled
+from app.diagnostic.report_bind import apply_diagnosis_report
+from app.diagnostic.runtime import diagnosis_from_state, refresh_diagnosis
+from app.diagnostic.scorer import complete_threshold
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +54,7 @@ async def format_answer(state: AgentState, config: RunnableConfig) -> AgentState
 
     if state["status"] == "clarifying":
         state["final_answer"] = _clarification_question(state)
+        state["diagnosis"] = None
         logger.info("format_answer: clarification question issued")
         return state
 
@@ -86,6 +92,28 @@ async def format_answer(state: AgentState, config: RunnableConfig) -> AgentState
             state["final_answer"] = apply_playbook_suggestions(
                 state["final_answer"], playbook_facts
             )
+
+    # D03+: attach diagnosis without changing answer unless full+complete
+    if is_ocp_profile() and engine_enabled():
+        refresh_diagnosis(state)
+        diagnosis = diagnosis_from_state(state)
+        if (
+            engine_binds_verdict()
+            and diagnosis is not None
+            and diagnosis.status == "complete"
+            and diagnosis.confidence >= complete_threshold()
+            and diagnosis.root_cause
+            and diagnosis.root_cause != "healthy"
+        ):
+            state["final_answer"] = apply_diagnosis_report(
+                state["final_answer"] or "", diagnosis
+            )
+            logger.info(
+                "format_answer: bound report to diagnosis cause=%s",
+                diagnosis.root_cause,
+            )
+    elif not engine_enabled():
+        state["diagnosis"] = None
 
     if is_ocp_profile() and state["status"] != "clarifying":
         state["suggested_actions"] = build_suggested_actions(state)

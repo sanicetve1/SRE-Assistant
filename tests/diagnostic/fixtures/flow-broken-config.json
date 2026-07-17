@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "namespace": "sanicetve1-dev",
+  "app": "flow-broken",
+  "expected_root_cause": "config_key_missing",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "fail", "detail": "0 ready backends"},
+    {"hop": "workload", "status": "warn", "detail": "Deployment not ready"},
+    {"hop": "pods", "status": "fail", "detail": "Pods not Running"},
+    {"hop": "container", "status": "fail", "detail": "CreateContainerConfigError"}
+  ],
+  "workload": {
+    "kind": "Deployment",
+    "name": "flow-broken",
+    "desired": 1,
+    "ready": 0
+  },
+  "pods": [
+    {
+      "name": "flow-broken-7d9f8c6b5-abcde",
+      "phase": "Pending",
+      "ready": false,
+      "symptoms": ["CreateContainerConfigError"]
+    }
+  ],
+  "events": [
+    {
+      "reason": "Failed",
+      "message": "couldn't find key DATABASE_URL in ConfigMap sanicetve1-dev/flow-broken-config",
+      "involved_name": "flow-broken-7d9f8c6b5-abcde",
+      "type": "Warning"
+    }
+  ],
+  "resources": {},
+  "evidence_refs": ["fixture:flow-broken-config"]
+}

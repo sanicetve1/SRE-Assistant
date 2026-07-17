@@ -37,8 +37,15 @@ async def test_healthy_namespace_answer_includes_playbook(store, ocp_env):
                     "## Evidence\n"
                     f"- build pod Completed; app pod Running\n\n"
                     "## Assessment\nNo failing workloads.\n\n"
-                    "## Suggested next steps\n"
-                    "1. Monitor workload.\n\n"
+                    "## Operator actions\nNone\n\n"
+                    "## Risk\nread-only"
+                ),
+                # force may run resources_list then ask the model again
+                answer(
+                    "## Finding\nPods in sanicetve1-dev look healthy.\n\n"
+                    "## Evidence\n- build pod Completed; app pod Running\n\n"
+                    "## Assessment\nNo failing workloads.\n\n"
+                    "## Operator actions\nNone\n\n"
                     "## Risk\nread-only"
                 ),
             ]

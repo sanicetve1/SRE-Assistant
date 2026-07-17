@@ -26,6 +26,10 @@ flowchart LR
     P14 --> P15
 ```
 
+**Parallel track (does not replace 1–15):** [Diagnostic engine D01–D07](../diagnostic/BUILD-ORDER.md) — root-cause control plane; enable via mode flags so Phases 1–14 keep working.
+
+**Parallel track:** [App card enrichment AE1–AE10](../app-card-enrichment/BUILD-ORDER.md) — collapsible App/Platform metrics on dashboard cards (`APP_CARD_ENRICHMENT`).
+
 ---
 
 ## Phase summary

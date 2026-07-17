@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "namespace": "app-backend",
+  "app": "db",
+  "expected_root_cause": "volume_mount_failed",
+  "hops": [
+    {"hop": "pods", "status": "fail", "detail": "FailedMount"}
+  ],
+  "workload": {"kind": "StatefulSet", "name": "db", "desired": 1, "ready": 0},
+  "pods": [
+    {"name": "db-0", "phase": "Pending", "ready": false, "symptoms": ["FailedMount"]}
+  ],
+  "events": [
+    {
+      "reason": "FailedMount",
+      "message": "Unable to attach or mount volumes for pod db-0",
+      "involved_name": "db-0",
+      "type": "Warning"
+    }
+  ],
+  "resources": {},
+  "evidence_refs": ["fixture:volume-mount-failed"]
+}

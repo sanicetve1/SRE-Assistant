@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "namespace": "app-backend",
+  "app": "batch",
+  "expected_root_cause": "pod_unschedulable",
+  "hops": [
+    {"hop": "pods", "status": "fail", "detail": "Pending"}
+  ],
+  "workload": {"kind": "Deployment", "name": "batch", "desired": 1, "ready": 0},
+  "pods": [
+    {"name": "batch-xyz", "phase": "Pending", "ready": false, "symptoms": ["Unschedulable"]}
+  ],
+  "events": [
+    {
+      "reason": "FailedScheduling",
+      "message": "0/3 nodes are available: insufficient cpu (pod unschedulable)",
+      "involved_name": "batch-xyz",
+      "type": "Warning"
+    }
+  ],
+  "resources": {},
+  "evidence_refs": ["fixture:pod-unschedulable"]
+}

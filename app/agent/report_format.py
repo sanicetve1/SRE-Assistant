@@ -9,7 +9,7 @@ OCP_REPORT_SECTIONS: tuple[str, ...] = (
     "Finding",
     "Evidence",
     "Assessment",
-    "Suggested next steps",
+    "Operator actions",
     "Risk",
 )
 
@@ -45,9 +45,8 @@ def normalize_ocp_report(text: str, *, used_tools: bool) -> str:
         "Based on tool results from this turn (see progress steps above).\n\n"
         "## Assessment\n"
         "Review the finding against the evidence above.\n\n"
-        "## Suggested next steps\n"
-        "1. Ask for pod logs or events if you need deeper detail.\n"
-        "2. Name a specific pod or namespace for a follow-up question.\n\n"
+        "## Operator actions\n"
+        "None — re-ask with a narrower app or namespace if you need a deeper pass.\n\n"
         "## Risk\n"
         "read-only"
     )
@@ -71,7 +70,7 @@ def structure_iteration_fallback(evidence: list[dict]) -> str:
             "## Assessment",
             "Partial data only — re-ask with a narrower question or raise MAX_TOOL_ITERATIONS.",
             "",
-            "## Suggested next steps",
+            "## Operator actions",
             "1. Repeat the question focusing on one namespace or pod.",
             "2. Check progress chips for which tools already ran.",
             "",
@@ -82,8 +81,8 @@ def structure_iteration_fallback(evidence: list[dict]) -> str:
     return "\n".join(lines)
 
 
-_SUGGESTED_SECTION = re.compile(
-    r"^(##\s+Suggested next steps\b.*?)(?=^##\s+|\Z)",
+_OPERATOR_SECTION = re.compile(
+    r"^(##\s+(?:Operator actions|Suggested next steps)\b.*?)(?=^##\s+|\Z)",
     re.IGNORECASE | re.MULTILINE | re.DOTALL,
 )
 _PLAYBOOK_MARKER = "Playbook ("
@@ -109,7 +108,7 @@ def facts_for_playbooks(state: AgentState) -> list[Fact]:
 
 
 def apply_playbook_suggestions(report: str, facts: list[Fact]) -> str:
-    """Append deterministic playbook steps into ## Suggested next steps."""
+    """Append deterministic operator actions into ## Operator actions."""
     if not is_ocp_profile() or not facts:
         return report
 
@@ -128,13 +127,20 @@ def apply_playbook_suggestions(report: str, facts: list[Fact]) -> str:
     if _PLAYBOOK_MARKER in cleaned:
         return cleaned
 
-    match = _SUGGESTED_SECTION.search(cleaned)
+    match = _OPERATOR_SECTION.search(cleaned)
     if match:
         section = match.group(1).rstrip()
+        # Normalize legacy heading
+        if re.match(r"##\s+Suggested next steps\b", section, re.I):
+            section = re.sub(
+                r"^##\s+Suggested next steps\b",
+                "## Operator actions",
+                section,
+                count=1,
+                flags=re.I,
+            )
         merged = f"{section}\n{playbook_text}\n"
         return cleaned[: match.start()] + merged + cleaned[match.end() :]
 
-    appendix = (
-        f"\n\n## Suggested next steps\n{playbook_text}\n\n## Risk\nread-only"
-    )
+    appendix = f"\n\n## Operator actions\n{playbook_text}\n\n## Risk\nread-only"
     return cleaned + appendix

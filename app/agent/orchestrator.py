@@ -10,6 +10,7 @@ async def run_turn(
     user_message: str,
     store: SessionStore | None = None,
     llm=None,
+    diagnosis_seed: dict | None = None,
 ) -> AgentState:
     """Run one conversation turn through the current-phase graph.
 
@@ -22,6 +23,8 @@ async def run_turn(
 
     input_state = create_initial_state()
     input_state["current_question"] = user_message
+    if diagnosis_seed:
+        input_state["diagnosis_seed"] = diagnosis_seed
 
     result = await graph.ainvoke(
         input_state,

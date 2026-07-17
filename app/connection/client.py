@@ -31,6 +31,10 @@ class OCPClient:
         self._core = k8s_client.CoreV1Api(api_client)
         self._apps = k8s_client.AppsV1Api(api_client)
         self._custom = k8s_client.CustomObjectsApi(api_client)
+        self._autoscaling = k8s_client.AutoscalingV2Api(api_client)
+        self._networking = k8s_client.NetworkingV1Api(api_client)
+        self._policy = k8s_client.PolicyV1Api(api_client)
+        self._rbac = k8s_client.RbacAuthorizationV1Api(api_client)
 
     def get_cluster_version(self) -> dict[str, Any]:
         try:
@@ -114,6 +118,99 @@ class OCPClient:
             return list(result.get("items", []))
         except ApiException as exc:
             raise _map_api_exception(exc) from exc
+
+    def list_config_maps(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._core.list_namespaced_config_map(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_secrets(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._core.list_namespaced_secret(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_persistent_volume_claims(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._core.list_namespaced_persistent_volume_claim(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_network_policies(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._networking.list_namespaced_network_policy(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_pod_disruption_budgets(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._policy.list_namespaced_pod_disruption_budget(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_role_bindings(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._rbac.list_namespaced_role_binding(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_resource_quotas(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._core.list_namespaced_resource_quota(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_limit_ranges(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._core.list_namespaced_limit_range(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_horizontal_pod_autoscalers(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._autoscaling.list_namespaced_horizontal_pod_autoscaler(
+                namespace=namespace
+            )
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_pod_metrics(self, namespace: str) -> list[dict[str, Any]]:
+        """Live pod usage from metrics.k8s.io/v1beta1.
+
+        RBAC (401/403) → :class:`AccessDeniedError`; anything else (404 when the
+        metrics API / metrics-server is absent, 503, timeouts) →
+        :class:`ClusterUnavailableError`. Callers treat the latter as
+        "metrics unavailable" rather than an error.
+        """
+        try:
+            result = self._custom.list_namespaced_custom_object(
+                group="metrics.k8s.io",
+                version="v1beta1",
+                namespace=namespace,
+                plural="pods",
+            )
+            return list(result.get("items", []))
+        except ApiException as exc:
+            if exc.status in {401, 403}:
+                body = (
+                    (exc.body or b"").decode(errors="replace")
+                    if isinstance(exc.body, bytes)
+                    else str(exc.body or "")
+                )
+                raise AccessDeniedError(body or f"HTTP {exc.status}") from exc
+            raise ClusterUnavailableError(
+                f"metrics.k8s.io HTTP {exc.status}: {exc.reason}"
+            ) from exc
 
     def server_version(self) -> str | None:
         try:

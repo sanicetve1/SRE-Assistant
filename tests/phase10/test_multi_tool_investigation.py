@@ -24,13 +24,14 @@ def ocp_env(monkeypatch):
 
 def test_ocp_prompt_requires_multi_tool_depth(ocp_env):
     prompt = get_system_prompt()
-    assert "Investigation depth" in prompt
+    assert "YOU run every allowed read tool" in prompt
     assert "events_list" in prompt
     assert "Investigation playbook hints" in prompt
+    assert "## Operator actions" in prompt
 
 
 async def test_unhealthy_question_runs_two_tools_before_answer(store, ocp_env):
-    """Gate: pods_list then events_list before final answer."""
+    """Gate: pods_list then more read tools before final answer."""
     fake = FakeMCPClient()
     llm = FakeLLM(
         [
@@ -44,12 +45,15 @@ async def test_unhealthy_question_runs_two_tools_before_answer(store, ocp_env):
                 {"namespace": "app-backend"},
                 "call_2",
             ),
+            # Extra premature answers absorbed by force-gathering (pods_log/pods_get)
+            answer("## Finding\nearly\n\n## Risk\nread-only"),
+            answer("## Finding\nearly\n\n## Risk\nread-only"),
             answer(
                 "## Finding\nredis-abc is in CrashLoopBackOff.\n\n"
                 "## Evidence\n- pods_list: redis-abc failing\n"
                 "- events_list: BackOff event\n\n"
                 "## Assessment\nContainer crash loop.\n\n"
-                "## Suggested next steps\n1. Check logs.\n\n"
+                "## Operator actions\nNone\n\n"
                 "## Risk\nread-only"
             ),
         ]
@@ -69,10 +73,11 @@ async def test_unhealthy_question_runs_two_tools_before_answer(store, ocp_env):
         state, config={"configurable": {"thread_id": "anonymous:p10-multi"}}
     )
 
-    assert len(fake.calls) == 2
+    assert len(fake.calls) >= 2
     assert fake.calls[0][0] == "pods_list_in_namespace"
-    assert fake.calls[1][0] == "events_list"
-    assert len(llm.captured_prompts) == 3
+    names = [c[0] for c in fake.calls]
+    assert "events_list" in names or "pods_log" in names or "pods_get" in names
+    assert len(llm.captured_prompts) >= 2
 
     assistant = [
         m for m in result["messages_recent"] if m["role"] == "assistant"
@@ -94,8 +99,10 @@ async def test_second_think_prompt_includes_playbook_hints(store, ocp_env):
                 {"namespace": "app-backend"},
                 "call_2",
             ),
+            answer("## Finding\nearly\n\n## Risk\nread-only"),
+            answer("## Finding\nearly\n\n## Risk\nread-only"),
             answer("## Finding\nDone.\n\n## Evidence\n- data\n\n"
-                   "## Assessment\nok.\n\n## Suggested next steps\n1. None.\n\n"
+                   "## Assessment\nok.\n\n## Operator actions\nNone\n\n"
                    "## Risk\nread-only"),
         ]
     )

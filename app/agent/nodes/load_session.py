@@ -34,6 +34,10 @@ def make_load_session(store: SessionStore):
         session["turn_count"] += 1
         session["current_question"] = user_message
         session["status"] = "gathering"
+        # D06: preserve dashboard seed from the invoke payload
+        seed = state.get("diagnosis_seed")
+        session["diagnosis_seed"] = seed if isinstance(seed, dict) else None
+        session["diagnostic_probe_count"] = 0
         return session
 
     return load_session

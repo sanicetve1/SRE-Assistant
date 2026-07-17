@@ -47,9 +47,13 @@ async def test_graph_format_answer_includes_suggested_actions(store, ocp_env):
     llm = FakeLLM(
         [
             tool_call("ocp-mcp__pods_list", {"namespace": "app-backend"}, "call_1"),
+            answer("## Finding\nearly\n\n## Risk\nread-only"),
+            answer("## Finding\nearly\n\n## Risk\nread-only"),
+            answer("## Finding\nearly\n\n## Risk\nread-only"),
             answer(
                 "## Finding\nredis-abc failing.\n\n## Evidence\n- pods\n\n"
-                "## Assessment\nCrash loop.\n\n## Suggested next steps\n1. Logs.\n\n"
+                "## Assessment\nCrash loop.\n\n## Operator actions\n"
+                "1. Fix app then restart pod.\n\n"
                 "## Risk\nread-only"
             ),
         ]
@@ -79,7 +83,7 @@ def test_json_chat_returns_suggested_actions(ocp_env, monkeypatch):
     """POST /api/chat includes suggested_actions when OCP investigation runs."""
     from app.web import server as web_server
 
-    async def fake_run_turn(thread_id, message, store=None, llm=None):
+    async def fake_run_turn(thread_id, message, store=None, llm=None, **kwargs):
         state = create_initial_state()
         state["turn_count"] = 1
         state["messages_recent"] = [

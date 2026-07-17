@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.connection.errors import AccessDeniedError
+from app.connection.errors import AccessDeniedError, ClusterUnavailableError
 
 FAILING_POD = {
     "metadata": {"name": "test-imagepull", "namespace": "sanicetve1-dev"},
@@ -163,11 +163,37 @@ class FakeClusterClient:
         endpoints: list[dict] | None = None,
         events: list[dict] | None = None,
         deny_events: bool = False,
+        pod_metrics: list[dict] | None = None,
+        deny_metrics: bool = False,
+        no_metrics: bool = False,
+        config_maps: list[dict] | None = None,
+        secrets: list[dict] | None = None,
+        pvcs: list[dict] | None = None,
+        hpas: list[dict] | None = None,
+        deny_secrets: bool = False,
+        resource_quotas: list[dict] | None = None,
+        limit_ranges: list[dict] | None = None,
+        network_policies: list[dict] | None = None,
+        pdbs: list[dict] | None = None,
+        role_bindings: list[dict] | None = None,
     ) -> None:
         self.deny_operators = deny_operators
         self.deny_nodes = deny_nodes
         self.deny_version = deny_version
         self.deny_events = deny_events
+        self.pod_metrics = pod_metrics if pod_metrics is not None else []
+        self.deny_metrics = deny_metrics
+        self.no_metrics = no_metrics
+        self.config_maps = config_maps if config_maps is not None else []
+        self.secrets = secrets if secrets is not None else []
+        self.pvcs = pvcs if pvcs is not None else []
+        self.hpas = hpas if hpas is not None else []
+        self.deny_secrets = deny_secrets
+        self.resource_quotas = resource_quotas if resource_quotas is not None else []
+        self.limit_ranges = limit_ranges if limit_ranges is not None else []
+        self.network_policies = network_policies if network_policies is not None else []
+        self.pdbs = pdbs if pdbs is not None else []
+        self.role_bindings = role_bindings if role_bindings is not None else []
         self.pods = pods if pods is not None else [FAILING_POD, HEALTHY_POD, BUILD_POD]
         self.deployments = deployments if deployments is not None else []
         self.statefulsets = statefulsets if statefulsets is not None else []
@@ -249,6 +275,57 @@ class FakeClusterClient:
             for ep in self.endpoints
             if ep.get("metadata", {}).get("namespace") == namespace
         ]
+
+    def list_pod_metrics(self, namespace: str) -> list[dict]:
+        if self.deny_metrics:
+            raise AccessDeniedError(
+                '{"kind":"Status","status":"Failure","message":"forbidden","reason":"Forbidden","code":403}'
+            )
+        if self.no_metrics:
+            raise ClusterUnavailableError("metrics.k8s.io HTTP 404: NotFound")
+        return [
+            m
+            for m in self.pod_metrics
+            if (m.get("metadata", {}) or {}).get("namespace", namespace) == namespace
+        ]
+
+    def _ns_filter(self, items: list[dict], namespace: str) -> list[dict]:
+        return [
+            it
+            for it in items
+            if (it.get("metadata", {}) or {}).get("namespace", namespace) == namespace
+        ]
+
+    def list_config_maps(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.config_maps, namespace)
+
+    def list_secrets(self, namespace: str) -> list[dict]:
+        if self.deny_secrets:
+            raise AccessDeniedError(
+                '{"kind":"Status","status":"Failure","message":"secrets forbidden","reason":"Forbidden","code":403}'
+            )
+        return self._ns_filter(self.secrets, namespace)
+
+    def list_persistent_volume_claims(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.pvcs, namespace)
+
+    def list_horizontal_pod_autoscalers(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.hpas, namespace)
+
+    def list_resource_quotas(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.resource_quotas, namespace)
+
+    def list_limit_ranges(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.limit_ranges, namespace)
+
+    def list_network_policies(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.network_policies, namespace)
+
+    def list_pod_disruption_budgets(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.pdbs, namespace)
+
+    def list_role_bindings(self, namespace: str) -> list[dict]:
+        return self._ns_filter(self.role_bindings, namespace)
 
     def list_events(self, namespace: str) -> list[dict]:
         if self.deny_events:

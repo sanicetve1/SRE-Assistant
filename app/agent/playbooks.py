@@ -32,11 +32,11 @@ PLAYBOOKS: tuple[PlaybookEntry, ...] = (
         match_composite=None,
         severity="high",
         next_tools=("pods_log", "events_list", "pods_get"),
-        explanation="Container is crash-looping; inspect logs and recent events.",
+        explanation="Container is crash-looping; agent gathers logs/events first.",
+        # Operator-only (writes) — read tools are next_tools for the agent
         step_templates=(
-            "Fetch pod logs with pods_log (or oc logs) for the failing container.",
-            "List namespace events with events_list to see BackOff or probe failures.",
-            "Describe the pod with pods_get for restart count and last state.",
+            "Fix the application or config causing the crash (code, env, probes) — agent is read-only.",
+            "After the fix, delete the pod to force a restart: oc delete pod <failing-pod> -n <namespace>",
         ),
     ),
     PlaybookEntry(
@@ -46,11 +46,26 @@ PLAYBOOKS: tuple[PlaybookEntry, ...] = (
         match_composite=None,
         severity="high",
         next_tools=("pods_get", "events_list"),
-        explanation="Image pull is failing; verify image name, tag, and pull secrets.",
+        explanation="Image pull is failing; agent inspects pod/events first.",
         step_templates=(
-            "Get pod details with pods_get and check container image references.",
-            "Run oc describe pod on the failing pod for ImagePullBackOff events.",
-            "Confirm the image exists in the registry and pull secrets are mounted.",
+            "Correct the image name/tag or add a pull secret to the ServiceAccount (write).",
+            "Confirm the image exists in the registry your cluster can reach.",
+        ),
+    ),
+    PlaybookEntry(
+        id="container_config_error",
+        match_symptom="CreateContainerConfigError",
+        match_phase=None,
+        match_composite=None,
+        severity="high",
+        next_tools=("pods_get", "events_list", "resources_list"),
+        explanation=(
+            "Container cannot start due to bad config "
+            "(missing ConfigMap/Secret key, volume, or env reference)."
+        ),
+        step_templates=(
+            "Add the missing ConfigMap/Secret key (or fix the env/volume reference) on this app — write access required.",
+            "Recreate pods after the fix: oc delete pod -n <namespace> -l app=<app>",
         ),
     ),
     PlaybookEntry(
@@ -60,12 +75,8 @@ PLAYBOOKS: tuple[PlaybookEntry, ...] = (
         match_composite="build_pod",
         severity="info",
         next_tools=("pods_list",),
-        explanation="Completed build pods are normal; check the Deployment workload pod.",
-        step_templates=(
-            "Treat Completed *-build pods as finished build jobs, not app failures.",
-            "List pods again and focus on the Deployment replica (Running phase).",
-            "If the app pod is not Running, investigate that pod instead of the build pod.",
-        ),
+        explanation="Completed build pods are normal; agent re-checks workload pods.",
+        step_templates=(),
     ),
     PlaybookEntry(
         id="app_unreachable_all_running",
@@ -73,12 +84,11 @@ PLAYBOOKS: tuple[PlaybookEntry, ...] = (
         match_phase=None,
         match_composite="all_running",
         severity="medium",
-        next_tools=("resources_list",),
-        explanation="Pods are Running but the app may be unreachable; check routes and services.",
+        next_tools=("resources_list", "pods_log"),
+        explanation="Pods are Running but the app may be unreachable; agent checks Route/Service.",
         step_templates=(
-            "List Route and Service resources with resources_list in the namespace.",
-            "Verify the route host resolves and the service selects the correct pod labels.",
-            "Tail application logs on the Running workload pod if routing looks correct.",
+            "Verify the route from your browser or curl (out-of-band network check).",
+            "If selectors/ports are wrong, edit the Service/Route (write) to match the pods.",
         ),
     ),
     PlaybookEntry(
@@ -88,11 +98,16 @@ PLAYBOOKS: tuple[PlaybookEntry, ...] = (
         match_composite="no_pods",
         severity="medium",
         next_tools=("events_list", "resources_list"),
-        explanation="Namespace has no pods; workload may be scaled down or not yet deployed.",
+        explanation=(
+            "No pods found; agent checks Deployment/StatefulSet/events before concluding."
+        ),
         step_templates=(
-            "List recent events with events_list for ScalingReplicaSet or pod delete activity.",
-            "Check Deployments and ReplicaSets with resources_list in the namespace.",
-            "Scale the workload back up or redeploy if the application was stopped.",
+            "If the workload replicas are 0, scale the real kind "
+            "(deploy|sts|dc), e.g. oc scale sts/<app> -n <namespace> --replicas=2 "
+            "— never scale deploy/ when the workload is a StatefulSet.",
+            "If desired replicas are already > 0 but no pods exist, do not scale; "
+            "inspect the workload events/spec and fix blockers, or redeploy manifests.",
+            "If the workload was deleted, redeploy the application manifests.",
         ),
     ),
     PlaybookEntry(
@@ -101,19 +116,18 @@ PLAYBOOKS: tuple[PlaybookEntry, ...] = (
         match_phase=None,
         match_composite="healthy",
         severity="info",
-        next_tools=("resources_list", "pods_log"),
-        explanation="No failing pods detected; optional route and log checks for verification.",
-        step_templates=(
-            "Confirm routes and services with resources_list if user reports app issues.",
-            "Optionally tail logs on the main workload pod to verify application health.",
-            "Re-ask with a specific pod name if deeper investigation is needed.",
-        ),
+        next_tools=("resources_list",),
+        explanation="No failing pods detected; agent may verify routes.",
+        step_templates=(),
     ),
 )
 
 _BY_SYMPTOM: dict[str, PlaybookEntry] = {
     p.match_symptom: p for p in PLAYBOOKS if p.match_symptom
 }
+# Alias common kube waiting reasons onto the ImagePull playbook
+if "ImagePullBackOff" in _BY_SYMPTOM:
+    _BY_SYMPTOM["ErrImagePull"] = _BY_SYMPTOM["ImagePullBackOff"]
 
 
 def _pod_facts(facts: list[Fact]) -> list[Fact]:
@@ -208,7 +222,7 @@ def match_playbooks(facts: list[Fact]) -> list[PlaybookEntry]:
 
 
 def format_playbook_steps(entries: list[PlaybookEntry]) -> str:
-    """Render matched playbooks as numbered playbook bullets."""
+    """Render matched playbooks + operator-only actions (no agent read-tool homework)."""
     if not entries:
         return ""
 
@@ -217,10 +231,6 @@ def format_playbook_steps(entries: list[PlaybookEntry]) -> str:
     for entry in entries:
         lines.append(f"{step_num}. Playbook ({entry.id}): {entry.explanation}")
         step_num += 1
-        if entry.next_tools:
-            tools = ", ".join(entry.next_tools)
-            lines.append(f"{step_num}. Suggested tools: {tools}")
-            step_num += 1
         for template in entry.step_templates:
             lines.append(f"{step_num}. {template}")
             step_num += 1

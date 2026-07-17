@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "namespace": "app-backend",
+  "app": "frontend",
+  "expected_root_cause": "route_missing",
+  "hops": [
+    {"hop": "route", "status": "fail", "detail": "No route found for app"}
+  ],
+  "workload": {"kind": "Deployment", "name": "frontend", "desired": 1, "ready": 1},
+  "pods": [
+    {"name": "frontend-1", "phase": "Running", "ready": true, "symptoms": []}
+  ],
+  "events": [],
+  "resources": {},
+  "evidence_refs": ["fixture:route-missing"]
+}

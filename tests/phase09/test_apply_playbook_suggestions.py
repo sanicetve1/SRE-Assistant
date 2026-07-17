@@ -46,26 +46,26 @@ def test_merges_into_structured_report(ocp_env):
         "## Finding\nPod redis-abc is crash-looping.\n\n"
         "## Evidence\n- redis-abc CrashLoopBackOff\n\n"
         "## Assessment\nContainer keeps restarting.\n\n"
-        "## Suggested next steps\n"
-        "1. Check logs manually.\n\n"
+        "## Operator actions\n"
+        "1. Fix the crashing app.\n\n"
         "## Risk\nread-only"
     )
     out = apply_playbook_suggestions(report, _crashloop_facts())
     assert has_report_structure(out)
     assert "Playbook (crash_loop_backoff)" in out
-    assert "pods_log" in out
-    assert "Check logs manually" in out
+    assert "oc delete pod" in out or "Fix the application" in out
+    assert "Suggested tools" not in out
 
 
 def test_appends_section_when_missing(ocp_env):
     report = "## Finding\nAll clear.\n\n## Risk\nread-only"
     out = apply_playbook_suggestions(report, _crashloop_facts())
-    assert "## Suggested next steps" in out
+    assert "## Operator actions" in out
     assert "Playbook (crash_loop_backoff)" in out
 
 
 def test_idempotent_second_apply(ocp_env):
-    report = "## Finding\nIssue.\n\n## Suggested next steps\n1. Wait.\n\n## Risk\nread-only"
+    report = "## Finding\nIssue.\n\n## Operator actions\n1. Wait.\n\n## Risk\nread-only"
     once = apply_playbook_suggestions(report, _crashloop_facts())
     twice = apply_playbook_suggestions(once, _crashloop_facts())
     assert twice.count("Playbook (crash_loop_backoff)") == 1
@@ -74,6 +74,6 @@ def test_idempotent_second_apply(ocp_env):
 def test_math_profile_leaves_report_unchanged(monkeypatch):
     monkeypatch.setattr("app.config.TOOL_PROVIDERS", ["mock-math"])
     monkeypatch.setattr("app.config.FACT_EXTRACTOR_PROFILE", "math")
-    report = "## Finding\n8\n\n## Suggested next steps\n1. Done.\n\n## Risk\nnone"
+    report = "## Finding\n8\n\n## Operator actions\n1. Done.\n\n## Risk\nnone"
     out = apply_playbook_suggestions(report, _crashloop_facts())
     assert out == report

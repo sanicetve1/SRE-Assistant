@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.app_resources import AppEnrichment
 from app.schemas.change_context import ChangeContext
 
 HopStatus = Literal["pass", "warn", "fail", "no_access", "unavailable", "n/a"]
@@ -44,6 +45,14 @@ class AppFlowReport(BaseModel):
     overall_status: HopStatus
     hops: list[AppFlowHop] = Field(default_factory=list)
     investigate_prompt: str | None = None
+    # D06: optional structured seed for diagnostic engine (UI may send with chat)
+    investigate_seed: dict | None = None
+    # DD1: deterministic diagnosis computed at scan time (present only when
+    # DASHBOARD_DIAGNOSIS is enabled). Shape = Diagnosis.model_dump().
+    diagnosis: dict | None = None
+    # AE1: pod/app metrics + OCP resource inventory (present only when
+    # APP_CARD_ENRICHMENT is enabled). Off = None = report unchanged.
+    enrichment: AppEnrichment | None = None
 
 
 class AppFlowsReport(BaseModel):

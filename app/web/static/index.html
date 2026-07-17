@@ -129,6 +129,99 @@
   .app-card.no_access, .app-card.unavailable { border-left: 3px solid var(--muted); }
   .app-card.clickable { cursor: pointer; }
   .app-card.clickable:hover { border-color: var(--accent); }
+  .app-card-footer { margin-top: 12px; display: flex; justify-content: flex-end; }
+  .app-investigate-btn {
+    background: var(--accent); color: #fff; border: none;
+    padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .app-investigate-btn:hover { filter: brightness(1.1); }
+  .card-diagnosis {
+    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+    background: var(--bg); border: 1px solid var(--border);
+    border-left: 3px solid var(--muted);
+  }
+  .card-diagnosis.complete { border-left-color: var(--accent); }
+  .card-diagnosis.probe { border-left-color: var(--amber); }
+  .card-diagnosis.inconclusive { border-left-color: var(--muted); }
+  .diag-verdict { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .diag-label { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .diag-cause { font-size: 13px; font-weight: 600; color: var(--text); text-transform: capitalize; }
+  .diag-conf { font-size: 11px; color: var(--muted); }
+  .diag-status {
+    font-size: 10px; padding: 2px 7px; border-radius: 10px;
+    background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+  }
+  .diag-hop { font-size: 11px; color: var(--muted); }
+  .diag-llm-badge {
+    font-size: 9px; text-transform: uppercase; letter-spacing: .5px;
+    padding: 2px 7px; border-radius: 10px;
+    background: rgba(79,156,249,.15); color: var(--accent); border: 1px solid var(--accent);
+  }
+  .diag-summary { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+  .diag-plan { margin-top: 10px; }
+  .diag-plan-title { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 6px; }
+  .diag-action { margin-bottom: 8px; }
+  .diag-action-head { display: flex; align-items: center; gap: 8px; }
+  .diag-action-name { font-size: 12px; font-weight: 600; color: var(--text); }
+  .risk-badge {
+    font-size: 9px; text-transform: uppercase; padding: 1px 6px; border-radius: 8px;
+    background: var(--panel); color: var(--amber); border: 1px solid var(--border);
+  }
+  .diag-cmd {
+    display: flex; align-items: center; gap: 8px; margin-top: 4px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+    padding: 4px 8px;
+  }
+  .diag-cmd code { font-family: Consolas, monospace; font-size: 11px; color: var(--text); flex: 1; word-break: break-all; }
+  .diag-cmd button.copy {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    padding: 2px 8px; border-radius: 6px; font-size: 10px; cursor: pointer; white-space: nowrap;
+  }
+  .diag-cmd button.copy.copied { color: var(--green); border-color: var(--green); }
+  .diag-reason { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .diag-cta { font-size: 12px; color: var(--amber); margin-top: 8px; }
+  /* AE — app card enrichment (metrics + resource inventory) */
+  .card-enrichment { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .enr-section { margin-top: 10px; }
+  .enr-title { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 6px; }
+  .cap-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-size: 11px; }
+  .cap-label { width: 34px; color: var(--muted); flex-shrink: 0; }
+  .cap-bar { flex: 1; height: 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; }
+  .cap-fill { height: 100%; display: block; }
+  .cap-fill.ok { background: var(--green); }
+  .cap-fill.warn { background: var(--amber); }
+  .cap-fill.crit { background: var(--red); }
+  .cap-val { min-width: 130px; text-align: right; color: var(--muted); font-family: Consolas, monospace; }
+  .cap-na { color: var(--muted); font-style: italic; }
+  .enr-pod { display: flex; align-items: center; gap: 8px; font-size: 11px; padding: 2px 0; flex-wrap: wrap; }
+  .enr-pod-name { font-family: Consolas, monospace; color: var(--text); }
+  .enr-pod-mini { color: var(--muted); }
+  .enr-badge { font-size: 9px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--border); color: var(--muted); }
+  .enr-badge.crit { color: var(--red); border-color: var(--red); }
+  .enr-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .enr-chip { font-size: 11px; padding: 3px 8px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }
+  .enr-chip .enr-chip-kind { color: var(--muted); margin-right: 4px; }
+  .enr-chip.na { color: var(--muted); font-style: italic; }
+  .enr-chip.denied { color: var(--amber); border-color: var(--amber); }
+  .enr-events { font-size: 11px; }
+  .enr-event { display: flex; gap: 6px; padding: 2px 0; color: var(--muted); }
+  .enr-event.warn .enr-event-reason { color: var(--amber); }
+  .enr-event-reason { font-weight: 600; color: var(--text); white-space: nowrap; }
+  .enr-collapse { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .enr-collapse.app { border-left: 3px solid var(--accent); }
+  .enr-collapse.platform { border-left: 3px solid #7c6bc9; }
+  .enr-collapse-head {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer;
+    background: var(--panel); user-select: none;
+  }
+  .enr-collapse-head:hover { background: var(--bg); }
+  .enr-collapse-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+  .enr-collapse-summary { flex: 1; font-size: 11px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .enr-collapse-chevron { color: var(--muted); font-size: 10px; width: 14px; }
+  .enr-collapse-body { padding: 8px 10px 10px; border-top: 1px solid var(--border); }
+  .enr-coverage { margin-top: 10px; font-size: 10px; color: var(--muted); line-height: 1.45; }
+  .enr-coverage strong { color: var(--text); font-weight: 600; }
   .app-card-header {
     display: flex; justify-content: space-between; gap: 8px; margin-bottom: 10px;
   }
@@ -221,6 +314,21 @@
   .report-section .report-content {
     font-size: 13px; line-height: 1.5; white-space: pre-wrap;
   }
+  .suggested-actions {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .diagnosis-banner {
+    margin: 0 0 10px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .diagnosis-banner strong { color: var(--accent); }
   .suggested-actions {
     margin-top: 12px; display: flex; flex-direction: column; gap: 8px;
   }
@@ -331,7 +439,7 @@
   </div>
   <div class="thread" id="threadBar">
     <span>thread</span>
-    <input id="threadId" value="anonymous:ui-demo" />
+    <input id="threadId" value="" />
     <button class="small" id="newThread">new thread</button>
   </div>
 </header>
@@ -342,7 +450,7 @@
       <h2 id="dashboardTitle">Applications</h2>
       <span class="dashboard-meta" id="dashboardMeta">Loading…</span>
       <div class="connection-banner" id="connectionBanner" style="display:none"></div>
-      <button class="small" id="refreshHealth" type="button" title="Refresh now (auto every 5 min)">Refresh</button>
+      <button class="small" id="refreshHealth" type="button" title="Force a fresh scan now (bypasses cache)">Run check now</button>
     </div>
     <div class="dash-tabs">
       <button type="button" class="active" id="dashTabApps">Apps</button>
@@ -431,12 +539,14 @@ const $ = (id) => document.getElementById(id);
         : "Phase 6 — LLM: " + info.model + " + SSE streaming";
       $("hint").innerHTML = ocp
         ? 'OCP mode — ask cluster questions in natural language.<br/>' +
-          'Try: <code>which pod has failed in app-backend?</code> then <code>what is the memory request for this pod?</code><br/>' +
-          'Requires openshift-mcp-server at <code>' + (info.mcp_server_url || "MCP_SERVER_URL") + '</code>.'
+          'Try: <code>which pod has failed in sanicetve1-dev?</code> then follow Suggested commands.<br/>' +
+          'Use <code>new thread</code> for a clean investigation (avoids old demo history).'
         : 'LLM mode is on — ask in natural language.<br/>' +
           'Try a memory conversation: <code>what is 5 plus 3?</code> then <code>subtract 2 from that</code><br/>' +
           'Ambiguity test: <code>add 1 to the other result</code> after two math results.';
-      $("input").placeholder = 'Try "what is 5 plus 3?" …';
+      $("input").placeholder = ocp
+        ? 'Ask about pods, apps, or failures in your namespace…'
+        : 'Try "what is 5 plus 3?" …';
     } else {
       $("modeBadge").textContent = "Phase 2 fallback — no API key (deterministic)";
       $("hint").innerHTML =
@@ -459,6 +569,8 @@ let dashboardLoadInFlight = false;
 let dashboardLoadSeq = 0;
 let dashboardHasData = false;
 const expandedHops = new Set();
+const expandedEnrSections = new Set();
+const collapsedEnrSections = new Set();
 
 function showView(view) {
   const isDashboard = view === "dashboard";
@@ -473,7 +585,9 @@ function showView(view) {
     startHealthRefresh();
   } else {
     stopHealthRefresh();
-    $("input").focus();
+    // Rehydrate from server so Suggested commands survive dashboard↔chat switches
+    // (and page reloads) when actions were persisted on assistant messages.
+    restoreHistory({ replace: true }).finally(() => $("input").focus());
   }
 }
 
@@ -677,6 +791,264 @@ function renderHopEvidence(hop, appKey, hopIdx) {
   </div>`;
 }
 
+let pendingDiagnosisSeed = null;
+
+function renderCardDiagnosis(diagnosis) {
+  if (!diagnosis || !diagnosis.root_cause) return "";
+  const status = String(diagnosis.status || "");
+  const statusCls =
+    status === "complete" ? "complete" : status === "needs_probe" ? "probe" : "inconclusive";
+  const cause = String(diagnosis.root_cause).replace(/_/g, " ");
+  const conf =
+    typeof diagnosis.confidence === "number"
+      ? `${(diagnosis.confidence * 100).toFixed(0)}%`
+      : "";
+  const hop = diagnosis.failing_hop
+    ? `<span class="diag-hop">hop ${escapeHtml(String(diagnosis.failing_hop))}</span>`
+    : "";
+
+  let html = `<div class="card-diagnosis ${statusCls}">`;
+  html += `<div class="diag-verdict">`;
+  html += `<span class="diag-label">Root cause</span>`;
+  html += `<span class="diag-cause">${escapeHtml(cause)}</span>`;
+  if (conf) html += `<span class="diag-conf">${escapeHtml(conf)}</span>`;
+  if (hop) html += hop;
+  if (status) html += `<span class="diag-status">${escapeHtml(status)}</span>`;
+  if (diagnosis.llm_derived) html += `<span class="diag-llm-badge">AI assist</span>`;
+  html += `</div>`;
+
+  if (diagnosis.llm_derived && diagnosis.llm_summary) {
+    html += `<div class="diag-summary">${escapeHtml(String(diagnosis.llm_summary))}</div>`;
+  } else if (diagnosis.summary) {
+    html += `<div class="diag-summary">${escapeHtml(String(diagnosis.summary))}</div>`;
+  }
+
+  const actions = diagnosis.operator_actions || [];
+  if (status === "complete" && actions.length) {
+    html += `<div class="diag-plan"><div class="diag-plan-title">Remediation plan</div>`;
+    actions.forEach((a) => {
+      const risk = escapeHtml(String(a.risk || "operator"));
+      html += `<div class="diag-action">`;
+      html += `<div class="diag-action-head"><span class="diag-action-name">${escapeHtml(String(a.action || ""))}</span><span class="risk-badge">${risk}</span></div>`;
+      if (a.command) {
+        html += `<div class="diag-cmd"><code>${escapeHtml(String(a.command))}</code><button class="copy" type="button" data-cmd="${escapeAttr(String(a.command))}">Copy</button></div>`;
+      }
+      if (a.reason) {
+        html += `<div class="diag-reason">${escapeHtml(String(a.reason))}</div>`;
+      }
+      html += `</div>`;
+    });
+    html += `</div>`;
+  } else {
+    html += `<div class="diag-cta">Needs deeper analysis — click Investigate for interactive troubleshooting.</div>`;
+  }
+
+  html += `</div>`;
+  return html;
+}
+
+const ENR_ACCESS_LABEL = {
+  rbac_denied: "Access denied (RBAC)",
+  no_metrics: "Metrics unavailable",
+  unavailable: "Unavailable",
+  not_used: "Not used",
+};
+
+function enrAccessLabel(state) {
+  return ENR_ACCESS_LABEL[state] || String(state || "");
+}
+
+function capBarClass(pct) {
+  if (pct >= 90) return "crit";
+  if (pct >= 70) return "warn";
+  return "ok";
+}
+
+function renderCapRow(label, pct, usage, limit, state) {
+  if (state && state !== "ok") {
+    return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-na">${escapeHtml(enrAccessLabel(state))}</span></div>`;
+  }
+  if (pct === null || pct === undefined) {
+    return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-na">no limit set</span></div>`;
+  }
+  const width = Math.min(Math.max(pct, 0), 100);
+  const val = usage && limit ? `${escapeHtml(usage)} / ${escapeHtml(limit)} · ${pct}%` : `${pct}%`;
+  return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-bar"><span class="cap-fill ${capBarClass(pct)}" style="width:${width}%"></span></span><span class="cap-val">${val}</span></div>`;
+}
+
+const ENR_APP_KINDS = new Set(["ConfigMap", "Secret", "PVC", "HPA"]);
+const ENR_PLATFORM_KINDS = new Set([
+  "ResourceQuota", "LimitRange", "NetworkPolicy", "PDB", "Route", "SCC", "ServiceAccount",
+]);
+
+function splitEnrResources(groups) {
+  const app = [];
+  const platform = [];
+  (groups || []).forEach((g) => {
+    if (ENR_PLATFORM_KINDS.has(g.kind)) platform.push(g);
+    else app.push(g);
+  });
+  return { app, platform };
+}
+
+function renderResourceChips(groups) {
+  if (!groups || !groups.length) return "";
+  let html = `<div class="enr-chips">`;
+  groups.forEach((g) => {
+    if (g.state === "ok" && g.items && g.items.length) {
+      g.items.forEach((it) => {
+        const d = it.detail ? ` <span class="enr-pod-mini">(${escapeHtml(it.detail)})</span>` : "";
+        html += `<span class="enr-chip"><span class="enr-chip-kind">${escapeHtml(g.kind)}</span>${escapeHtml(it.name)}${d}</span>`;
+      });
+    } else {
+      const cls = g.state === "rbac_denied" ? "denied" : "na";
+      html += `<span class="enr-chip ${cls}"><span class="enr-chip-kind">${escapeHtml(g.kind)}</span>${escapeHtml(enrAccessLabel(g.state))}</span>`;
+    }
+  });
+  html += `</div>`;
+  return html;
+}
+
+function enrAppSummary(enr) {
+  const parts = [];
+  if (enr.rollout && enr.rollout.detail) parts.push(enr.rollout.detail);
+  const n = (enr.pods || []).length;
+  if (n) parts.push(`${n} pod${n === 1 ? "" : "s"}`);
+  const am = enr.app_metrics;
+  if (am && am.mem_pct != null) parts.push(`Mem ${am.mem_pct}%`);
+  else if (am && am.cpu_pct != null) parts.push(`CPU ${am.cpu_pct}%`);
+  if ((enr.events || []).length) parts.push(`${enr.events.length} event(s)`);
+  return parts.join(" · ") || "—";
+}
+
+function enrPlatformHasIssue(enr) {
+  if (enr.nodes_state && enr.nodes_state !== "ok") return true;
+  if ((enr.nodes || []).some((n) => !n.ready || (n.issues && n.issues.length))) return true;
+  const { platform } = splitEnrResources(enr.resources);
+  return platform.some((g) => g.state === "rbac_denied" || (g.state === "ok" && g.items && g.items.length > 2));
+}
+
+function enrPlatformSummary(enr) {
+  const parts = [];
+  const { platform } = splitEnrResources(enr.resources);
+  platform.forEach((g) => {
+    if (g.state === "ok" && g.items && g.items.length) parts.push(`${g.kind} (${g.items.length})`);
+    else if (g.state === "rbac_denied") parts.push(`${g.kind}: RBAC`);
+    else if (g.state === "not_used") parts.push(`${g.kind}: N/A`);
+  });
+  if (enr.nodes_state && enr.nodes_state !== "ok") parts.push(`Nodes: ${enrAccessLabel(enr.nodes_state)}`);
+  else if ((enr.nodes || []).length) parts.push(`${enr.nodes.length} node(s)`);
+  return parts.slice(0, 4).join(" · ") || "—";
+}
+
+function renderEnrCollapse(appKey, section, title, summary, bodyHtml, defaultOpen) {
+  const id = `${appKey}-${section}`;
+  const isOpen = collapsedEnrSections.has(id) ? false : (expandedEnrSections.has(id) || defaultOpen);
+  return `<div class="enr-collapse ${section}">
+    <div class="enr-collapse-head" data-enr-toggle="${escapeAttr(id)}">
+      <span class="enr-collapse-chevron">${isOpen ? "▾" : "▸"}</span>
+      <span class="enr-collapse-title">${escapeHtml(title)}</span>
+      <span class="enr-collapse-summary">${escapeHtml(summary)}</span>
+    </div>
+    <div class="enr-collapse-body" id="enr-body-${escapeAttr(id)}" style="display:${isOpen ? "" : "none"}">${bodyHtml}</div>
+  </div>`;
+}
+
+function renderAppEnrichmentBody(enr) {
+  let html = "";
+  if (enr.rollout && enr.rollout.detail) {
+    const label = (enr.rollout.kind ? enr.rollout.kind + " · " : "") + enr.rollout.detail;
+    html += `<div class="enr-section"><span class="enr-title">Rollout</span> <span class="enr-pod-mini">${escapeHtml(label)}</span></div>`;
+  }
+  const am = enr.app_metrics;
+  if (am) {
+    html += `<div class="enr-section"><div class="enr-title">Capacity (used / allocated)</div>`;
+    html += renderCapRow("CPU", am.cpu_pct, am.cpu_usage, am.cpu_limit, am.metrics_state);
+    html += renderCapRow("Mem", am.mem_pct, am.mem_usage, am.mem_limit, am.metrics_state);
+    html += `</div>`;
+  }
+  if (enr.pods && enr.pods.length) {
+    html += `<div class="enr-section"><div class="enr-title">Pods</div>`;
+    enr.pods.forEach((p) => {
+      const readyMark = p.ready ? "✓" : "✗";
+      let mini;
+      if (p.metrics_state && p.metrics_state !== "ok") {
+        mini = `<span class="enr-pod-mini">${escapeHtml(enrAccessLabel(p.metrics_state))}</span>`;
+      } else {
+        const parts = [];
+        (p.containers || []).forEach((c) => {
+          if (c.cpu_pct != null) parts.push(`CPU ${c.cpu_pct}%`);
+          if (c.mem_pct != null) parts.push(`Mem ${c.mem_pct}%`);
+        });
+        mini = `<span class="enr-pod-mini">${escapeHtml(parts.join(" · "))}</span>`;
+      }
+      let restarts = 0;
+      let oom = "";
+      (p.containers || []).forEach((c) => {
+        restarts += c.restarts || 0;
+        if (c.last_terminated) oom = c.last_terminated;
+      });
+      const rb = restarts > 0
+        ? `<span class="enr-badge ${oom ? "crit" : ""}">restarts ${restarts}${oom ? " · " + escapeHtml(oom) : ""}</span>`
+        : "";
+      html += `<div class="enr-pod"><span class="enr-pod-name">${escapeHtml(p.name)}</span><span class="enr-pod-mini">${escapeHtml(p.phase)} ${readyMark}</span>${mini}${rb}</div>`;
+    });
+    html += `</div>`;
+  }
+  const { app: appRes } = splitEnrResources(enr.resources);
+  if (appRes.length) {
+    html += `<div class="enr-section"><div class="enr-title">App resources</div>${renderResourceChips(appRes)}</div>`;
+  }
+  if (enr.events && enr.events.length) {
+    html += `<div class="enr-section"><div class="enr-title">Recent events</div><div class="enr-events">`;
+    enr.events.forEach((e) => {
+      const wc = e.type === "Warning" ? "warn" : "";
+      html += `<div class="enr-event ${wc}"><span class="enr-event-reason">${escapeHtml(e.reason)}</span><span>${escapeHtml(e.message)}</span></div>`;
+    });
+    html += `</div></div>`;
+  }
+  return html || `<div class="enr-pod-mini">No app metrics for this scan.</div>`;
+}
+
+function renderPlatformEnrichmentBody(enr) {
+  let html = "";
+  const { platform } = splitEnrResources(enr.resources);
+  if (platform.length) {
+    html += `<div class="enr-section"><div class="enr-title">Platform resources</div>${renderResourceChips(platform)}</div>`;
+  }
+  if ((enr.nodes && enr.nodes.length) || (enr.nodes_state && enr.nodes_state !== "ok")) {
+    html += `<div class="enr-section"><div class="enr-title">Nodes</div><div class="enr-chips">`;
+    if (enr.nodes_state && enr.nodes_state !== "ok") {
+      const cls = enr.nodes_state === "rbac_denied" ? "denied" : "na";
+      html += `<span class="enr-chip ${cls}">${escapeHtml(enrAccessLabel(enr.nodes_state))}</span>`;
+    } else {
+      (enr.nodes || []).forEach((n) => {
+        const healthy = n.ready && (!n.issues || !n.issues.length);
+        const issues = n.issues && n.issues.length ? " · " + n.issues.join(", ") : "";
+        html += `<span class="enr-chip ${healthy ? "" : "denied"}">${escapeHtml(n.name)}${escapeHtml(issues)}</span>`;
+      });
+    }
+    html += `</div></div>`;
+  }
+  if (enr.coverage) {
+    const chk = (enr.coverage.checked || []).slice(0, 6).join(", ");
+    const nchk = (enr.coverage.not_checked || []).slice(0, 4).join(", ");
+    html += `<div class="enr-coverage"><strong>Coverage</strong> — checked: ${escapeHtml(chk)}…<br><strong>Not checked</strong>: ${escapeHtml(nchk)}…</div>`;
+  }
+  return html || `<div class="enr-pod-mini">No platform context for this scan.</div>`;
+}
+
+function renderCardEnrichment(enr, appKey, overallStatus) {
+  if (!enr) return "";
+  const appOpen = overallStatus === "fail" || overallStatus === "warn";
+  const platOpen = enrPlatformHasIssue(enr);
+  let html = `<div class="card-enrichment">`;
+  html += renderEnrCollapse(appKey, "app", "App metrics", enrAppSummary(enr), renderAppEnrichmentBody(enr), appOpen);
+  html += renderEnrCollapse(appKey, "platform", "Platform context", enrPlatformSummary(enr), renderPlatformEnrichmentBody(enr), platOpen);
+  html += `</div>`;
+  return html;
+}
+
 function renderAppFlows(apps) {
   if (!apps || !apps.length) {
     $("appGrid").innerHTML = '<div class="hint">No applications match the current filter.</div>';
@@ -712,7 +1084,8 @@ function renderAppFlows(apps) {
       ? '<span class="http-degraded-badge">HTTP degraded</span>'
       : "";
     return `<div class="app-card ${app.overall_status}${clickable ? " clickable" : ""}"
-      data-prompt="${clickable ? escapeAttr(app.investigate_prompt) : ""}">
+      data-prompt="${clickable ? escapeAttr(app.investigate_prompt) : ""}"
+      data-seed-idx="${clickable ? appIdx : ""}">
       <div class="app-card-header">
         <div>
           <h3>App: ${escapeHtml(app.app)}</h3>
@@ -724,6 +1097,9 @@ function renderAppFlows(apps) {
       ${changeHtml}
       ${app.insight ? `<div class="app-insight">${escapeHtml(app.insight)}</div>` : ""}
       <div class="flow-tree">${tree}</div>
+      ${renderCardDiagnosis(app.diagnosis)}
+      ${renderCardEnrichment(app.enrichment, appKey, app.overall_status)}
+      ${clickable ? `<div class="app-card-footer"><button class="app-investigate-btn" type="button">🔍 Investigate</button></div>` : ""}
     </div>`;
   }).join("");
 
@@ -747,7 +1123,27 @@ function renderAppFlows(apps) {
     });
   });
 
-  document.querySelectorAll(".hop-cmd button.copy").forEach((btn) => {
+  document.querySelectorAll(".enr-collapse-head").forEach((head) => {
+    head.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = head.dataset.enrToggle;
+      const body = document.getElementById("enr-body-" + id);
+      if (!body) return;
+      const opening = body.style.display === "none";
+      body.style.display = opening ? "" : "none";
+      if (opening) {
+        expandedEnrSections.add(id);
+        collapsedEnrSections.delete(id);
+      } else {
+        expandedEnrSections.delete(id);
+        collapsedEnrSections.add(id);
+      }
+      const chev = head.querySelector(".enr-collapse-chevron");
+      if (chev) chev.textContent = opening ? "▾" : "▸";
+    });
+  });
+
+  document.querySelectorAll(".hop-cmd button.copy, .diag-cmd button.copy").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const cmd = btn.dataset.cmd;
@@ -759,14 +1155,39 @@ function renderAppFlows(apps) {
     });
   });
 
+  window.__appFlowSeeds = apps.map((a) => a.investigate_seed || null);
+
+  const startInvestigation = (card) => {
+    const prompt = card.dataset.prompt;
+    if (!prompt) return;
+    const idx = card.dataset.seedIdx;
+    pendingDiagnosisSeed =
+      idx !== "" && window.__appFlowSeeds
+        ? window.__appFlowSeeds[Number(idx)]
+        : null;
+    showView("chat");
+    $("input").value = prompt;
+    $("input").focus();
+  };
+
   document.querySelectorAll(".app-card.clickable").forEach((card) => {
     card.addEventListener("click", (e) => {
-      if (e.target.closest(".flow-line") || e.target.closest(".hop-evidence") || e.target.closest("button")) return;
-      const prompt = card.dataset.prompt;
-      if (!prompt) return;
-      showView("chat");
-      $("input").value = prompt;
-      $("input").focus();
+      if (
+        e.target.closest(".flow-line") ||
+        e.target.closest(".hop-evidence") ||
+        e.target.closest(".card-diagnosis") ||
+        e.target.closest(".card-enrichment") ||
+        e.target.closest("button")
+      ) return;
+      startInvestigation(card);
+    });
+  });
+
+  document.querySelectorAll(".app-investigate-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const card = btn.closest(".app-card");
+      if (card) startInvestigation(card);
     });
   });
 }
@@ -811,9 +1232,10 @@ async function loadDashboardData({ force = false } = {}) {
   try {
     const filterQs = `filter=${encodeURIComponent(appFilter)}`;
     const probeQs = probeRoutes ? "&probe=true" : "";
+    const refreshQs = force ? "&refresh=true" : "";
     const [conn, appsReport, clusterReport] = await Promise.all([
       fetchJson("/api/connection/status"),
-      fetchJson(`/api/apps/flows?${filterQs}${probeQs}`),
+      fetchJson(`/api/apps/flows?${filterQs}${probeQs}${refreshQs}`),
       fetchJson("/api/health?scope=cluster"),
     ]);
 
@@ -824,7 +1246,7 @@ async function loadDashboardData({ force = false } = {}) {
     const version = conn.cluster_version || clusterReport.cluster_version || "unknown";
     meta.textContent =
       `${conn.mode} · ${conn.reachable ? "connected" : "not connected"} · ` +
-      `${version} · updated ${new Date(appsReport.generated_at).toLocaleTimeString()}`;
+      `${version} · last checked ${new Date(appsReport.generated_at).toLocaleTimeString()}`;
 
     renderAppSummary(appsReport.summary);
     renderAppFlows(appsReport.apps || []);
@@ -882,7 +1304,7 @@ function sectionClass(name) {
   if (n.includes("finding")) return "finding";
   if (n.includes("evidence")) return "evidence";
   if (n.includes("assessment")) return "assessment";
-  if (n.includes("next")) return "steps";
+  if (n.includes("operator") || n.includes("next") || n.includes("step")) return "steps";
   if (n.includes("risk")) return "risk";
   return "";
 }
@@ -923,7 +1345,7 @@ function renderSuggestedActions(container, actions) {
   const wrap = document.createElement("div");
   wrap.className = "suggested-actions";
   const heading = document.createElement("h4");
-  heading.textContent = "Suggested commands";
+  heading.textContent = "Operator commands";
   wrap.appendChild(heading);
   for (const item of actions) {
     const card = document.createElement("div");
@@ -962,6 +1384,24 @@ function renderSuggestedActions(container, actions) {
   container.appendChild(wrap);
 }
 
+function renderDiagnosisBanner(container, diagnosis) {
+  if (!diagnosis || !diagnosis.root_cause) return;
+  const el = document.createElement("div");
+  el.className = "diagnosis-banner";
+  const hop = diagnosis.failing_hop ? ` · hop ${diagnosis.failing_hop}` : "";
+  const conf =
+    typeof diagnosis.confidence === "number"
+      ? ` · ${(diagnosis.confidence * 100).toFixed(0)}%`
+      : "";
+  el.innerHTML =
+    "<strong>Engine</strong> " +
+    escapeHtml(String(diagnosis.root_cause)) +
+    escapeHtml(hop) +
+    escapeHtml(conf) +
+    (diagnosis.status ? " · " + escapeHtml(String(diagnosis.status)) : "");
+  container.prepend(el);
+}
+
 function addMsg(role, content, opts) {
   const options = typeof opts === "number" ? { turn: opts } : (opts || {});
   $("hint")?.remove();
@@ -975,6 +1415,7 @@ function addMsg(role, content, opts) {
   const body = document.createElement("div");
   if (role === "assistant") {
     renderReportBody(body, content);
+    renderDiagnosisBanner(body, options.diagnosis);
     renderSuggestedActions(body, options.suggestedActions);
   } else {
     body.textContent = content;
@@ -1028,7 +1469,10 @@ function handleEvent(evt, data, ctx) {
   } else if (evt === "answer") {
     if (!ctx.finished) {
       ctx.progress.remove();
-      addMsg("assistant", data.text, { suggestedActions: data.suggested_actions || [] });
+      addMsg("assistant", data.text, {
+        suggestedActions: data.suggested_actions || [],
+        diagnosis: data.diagnosis || null,
+      });
       ctx.finished = true;
     }
   } else if (evt === "done") {
@@ -1053,7 +1497,10 @@ async function send() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        user_id: t.user_id, conversation_id: t.conversation_id, message: text,
+        user_id: t.user_id,
+        conversation_id: t.conversation_id,
+        message: text,
+        diagnosis_seed: pendingDiagnosisSeed || undefined,
       }),
     });
     const reader = res.body.getReader();
@@ -1079,6 +1526,7 @@ async function send() {
   } catch (e) {
     if (!ctx.finished) { ctx.progress.remove(); addMsg("assistant", "Error: " + e.message); }
   } finally {
+    pendingDiagnosisSeed = null;
     $("send").disabled = false;
     $("input").focus();
   }
@@ -1093,26 +1541,73 @@ async function refreshState() {
   } catch (e) { /* state panel is best-effort */ }
 }
 
-// Restore conversation history on page load so the screen matches the
-// agent's memory (a refresh no longer looks like a reset).
-async function restoreHistory() {
+const THREAD_STORAGE_KEY = "ocp-agent-thread-id";
+const LEGACY_DEMO_THREAD = "anonymous:ui-demo";
+
+function newThreadId() {
+  return "anonymous:ui-" + Date.now().toString(36);
+}
+
+function initThreadId() {
+  let id = "";
   try {
-    const res = await fetch("/api/state?thread_id=" + encodeURIComponent($("threadId").value));
-    if (!res.ok) return;
+    id = sessionStorage.getItem(THREAD_STORAGE_KEY) || "";
+  } catch (e) { /* private mode */ }
+  // Never auto-restore the old shared demo thread (contains mock-math history).
+  if (!id || id === LEGACY_DEMO_THREAD) {
+    id = newThreadId();
+  }
+  $("threadId").value = id;
+  try {
+    sessionStorage.setItem(THREAD_STORAGE_KEY, id);
+  } catch (e) { /* ignore */ }
+  return id;
+}
+
+function persistThreadId(id) {
+  $("threadId").value = id;
+  try {
+    sessionStorage.setItem(THREAD_STORAGE_KEY, id);
+  } catch (e) { /* ignore */ }
+}
+
+// Restore conversation history so the screen matches the agent's memory,
+// including Suggested command cards persisted on assistant messages.
+async function restoreHistory(opts) {
+  const options = opts || {};
+  const threadId = $("threadId").value;
+  if (!threadId) return;
+  try {
+    const res = await fetch("/api/state?thread_id=" + encodeURIComponent(threadId));
+    if (!res.ok) {
+      if (options.replace) {
+        // Fresh thread — keep hint / empty composer state
+      }
+      return;
+    }
     const state = await res.json();
     if (state.messages_recent && state.messages_recent.length) {
+      if (options.replace) {
+        $("messages").innerHTML = "";
+      }
       $("hint")?.remove();
       for (const m of state.messages_recent) {
-        addMsg(m.role === "user" ? "user" : "assistant", m.content, { turn: m.turn });
+        addMsg(m.role === "user" ? "user" : "assistant", m.content, {
+          turn: m.turn,
+          suggestedActions: m.suggested_actions || [],
+        });
       }
       renderState(state);
     }
   } catch (e) { /* fresh thread */ }
 }
-restoreHistory();
+
+initThreadId();
+$("threadId").addEventListener("change", () => persistThreadId($("threadId").value.trim()));
+restoreHistory({ replace: true });
 
 $("newThread").addEventListener("click", () => {
-  $("threadId").value = "anonymous:ui-" + Date.now().toString(36);
+  persistThreadId(newThreadId());
   $("messages").innerHTML =
     '<div class="hint">New thread started. Session state begins fresh at turn 1.</div>';
   $("stateSummary").innerHTML = "";

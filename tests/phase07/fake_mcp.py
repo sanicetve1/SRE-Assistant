@@ -171,6 +171,28 @@ FAKE_TOOLS = [
             "properties": {"namespace": {"type": "string"}},
         },
     },
+    {
+        "name": "pods_log",
+        "description": "Get pod logs",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "namespace": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "resources_list",
+        "description": "List namespaced resources",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "namespace": {"type": "string"},
+                "kind": {"type": "string"},
+            },
+        },
+    },
 ]
 
 
@@ -209,6 +231,30 @@ class FakeMCPClient:
             return json.dumps(FAILING_POD)
         if name == "events_list":
             return json.dumps(EVENT_LIST)
+        if name == "pods_log":
+            return "fake log line: CrashLoopBackOff back-off"
+        if name == "resources_list":
+            if arguments.get("kind") == "Pod":
+                ns = arguments.get("namespace")
+                if ns == "sanicetve1-dev":
+                    return json.dumps(HEALTHY_POD_LIST)
+                return json.dumps(POD_LIST)
+            return json.dumps(
+                {
+                    "apiVersion": "v1",
+                    "kind": "List",
+                    "items": [
+                        {
+                            "kind": "Deployment",
+                            "metadata": {
+                                "name": "redis",
+                                "namespace": arguments.get("namespace") or "app-backend",
+                            },
+                            "status": {"readyReplicas": 0, "replicas": 1},
+                        }
+                    ],
+                }
+            )
         if name == "pods_delete":
             return json.dumps({"deleted": True})
         raise RuntimeError(f"Unknown fake tool '{name}'")

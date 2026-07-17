@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "namespace": "app-backend",
+  "app": "worker",
+  "expected_root_cause": "oom_killed",
+  "hops": [
+    {"hop": "pods", "status": "fail", "detail": "OOMKilled"},
+    {"hop": "container", "status": "fail", "detail": "OOMKilled"}
+  ],
+  "workload": {"kind": "Deployment", "name": "worker", "desired": 1, "ready": 0},
+  "pods": [
+    {"name": "worker-aaa", "phase": "Running", "ready": false, "symptoms": ["OOMKilled"]}
+  ],
+  "events": [],
+  "resources": {},
+  "evidence_refs": ["fixture:oom-killed"]
+}

@@ -19,16 +19,33 @@ def tools_run_this_turn(evidence: list[dict]) -> set[str]:
     return {tool_short_name(item["tool"]) for item in evidence if item.get("ok")}
 
 
+def tools_attempted_this_turn(evidence: list[dict]) -> set[str]:
+    """Tools already tried this turn (success or failure) — do not re-force."""
+    return {tool_short_name(item["tool"]) for item in evidence if item.get("tool")}
+
+
 def pending_playbook_tools(
-    facts: list[Fact], evidence: list[dict], *, max_tools: int = 3
+    facts: list[Fact],
+    evidence: list[dict],
+    *,
+    max_tools: int = 3,
+    require_success: bool = True,
 ) -> list[str]:
-    """Tools recommended by playbooks that have not succeeded this turn yet."""
-    run = tools_run_this_turn(evidence)
+    """Tools recommended by playbooks that have not been completed this turn yet.
+
+    require_success=True (hints): only successful runs count.
+    require_success=False (force-gather): any attempt counts so we do not loop forever.
+    """
+    done = (
+        tools_run_this_turn(evidence)
+        if require_success
+        else tools_attempted_this_turn(evidence)
+    )
     pending: list[str] = []
     seen: set[str] = set()
     for entry in match_playbooks(facts):
         for tool in entry.next_tools:
-            if tool in run or tool in seen:
+            if tool in done or tool in seen:
                 continue
             seen.add(tool)
             pending.append(tool)
@@ -64,14 +81,16 @@ def format_playbook_hint_block(state: AgentState) -> str | None:
 
     if pending:
         lines.append(
-            "Do NOT produce a final answer until recommended tools are fetched "
-            "or a tool returns blocked/error."
+            "Do NOT produce a final answer until recommended READ tools are fetched "
+            "or a tool returns blocked/error. Call these tools yourself — do not ask "
+            "the operator to run equivalent oc get/describe/logs commands."
         )
         lines.append(f"Priority next tool(s): {', '.join(pending)}")
     else:
         lines.append(
-            "Recommended playbook tools for this turn appear complete; "
-            "you may answer if evidence is sufficient."
+            "Recommended playbook read tools for this turn appear complete; "
+            "write the Finding from tool Evidence. Operator actions only for writes "
+            "or blocked tools."
         )
 
     return "Investigation playbook hints:\n" + "\n".join(lines)

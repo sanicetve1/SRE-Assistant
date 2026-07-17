@@ -62,7 +62,53 @@ async def lifespan(_app: FastAPI):
         )
     else:
         logger.warning("startup: cluster not reachable — %s", status.message)
-    yield
+
+    scan_task: asyncio.Task | None = None
+    interval = app_config.DASHBOARD_SCAN_INTERVAL_SEC
+    if interval and interval > 0:
+        scan_task = asyncio.create_task(_scheduled_scan_loop(interval))
+        logger.info("startup: dashboard scheduled scan every %ss", interval)
+
+    try:
+        yield
+    finally:
+        if scan_task is not None:
+            scan_task.cancel()
+            try:
+                await scan_task
+            except (asyncio.CancelledError, Exception):
+                pass
+
+
+async def _scheduled_scan_loop(interval: int) -> None:
+    """Refresh the default dashboard scan into the cache on a fixed interval."""
+    from app.scanner import app_flows_cache
+
+    while True:
+        try:
+            report = await asyncio.to_thread(_scheduled_scan_once)
+            app_flows_cache.store(
+                namespace=None, app_filter="all", probe=None, report=report
+            )
+            logger.info("scheduled scan: dashboard cache refreshed")
+        except Exception:
+            # Keep the last cache; a transient cluster issue must not kill the loop.
+            logger.warning("scheduled scan failed; keeping last cache", exc_info=True)
+        await asyncio.sleep(interval)
+
+
+def _scheduled_scan_once() -> dict:
+    """Run one dashboard scan and apply the optional LLM fallback (DD4)."""
+    report = (
+        AppFlowScanner()
+        .run(namespace_filter=None, app_filter="all", probe_routes=None)
+        .model_dump()
+    )
+    if app_config.DASHBOARD_LLM_FALLBACK:
+        from app.diagnostic.llm_fallback import apply_llm_fallback
+
+        report = apply_llm_fallback(report)
+    return report
 
 
 app = FastAPI(title="OCP Agent API (Phase 6)", lifespan=lifespan)
@@ -72,12 +118,14 @@ _store = SqliteSessionStore()
 class ChatRequest(BaseModel):
     thread_id: str
     message: str
+    diagnosis_seed: dict | None = None
 
 
 class StreamChatRequest(BaseModel):
     conversation_id: str
     message: str
     user_id: str = "anonymous"  # replaced by OAuth identity later
+    diagnosis_seed: dict | None = None
 
     @property
     def thread_id(self) -> str:
@@ -129,14 +177,57 @@ async def app_flows_report(
     namespace: str | None = Query(default=None),
     filter: str | None = Query(default="all", alias="filter"),
     probe: bool | None = Query(default=None),
+    refresh: bool = Query(default=False),
 ):
     app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
-    report = AppFlowScanner().run(
-        namespace_filter=namespace,
+
+    def _scan() -> dict:
+        return AppFlowScanner().run(
+            namespace_filter=namespace,
+            app_filter=app_filter,
+            probe_routes=probe if probe is not None else None,
+        ).model_dump()
+
+    from app.scanner import app_flows_cache
+
+    return await asyncio.to_thread(
+        app_flows_cache.get_report,
+        _scan,
+        namespace=namespace,
         app_filter=app_filter,
-        probe_routes=probe if probe is not None else None,
+        probe=probe,
+        ttl_sec=app_config.DASHBOARD_SCAN_INTERVAL_SEC,
+        refresh=refresh,
     )
-    return report.model_dump()
+
+
+@app.post("/api/apps/scan")
+async def app_flows_scan(
+    namespace: str | None = Query(default=None),
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    """Manual 'Run check now' — force a fresh scan and update the cache."""
+    app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+
+    def _scan() -> dict:
+        return AppFlowScanner().run(
+            namespace_filter=namespace,
+            app_filter=app_filter,
+            probe_routes=probe if probe is not None else None,
+        ).model_dump()
+
+    from app.scanner import app_flows_cache
+
+    return await asyncio.to_thread(
+        app_flows_cache.get_report,
+        _scan,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        ttl_sec=app_config.DASHBOARD_SCAN_INTERVAL_SEC,
+        refresh=True,
+    )
 
 
 @app.get("/api/health/summary")
@@ -158,11 +249,15 @@ def _worst_status(report) -> str:
     return max(report.checks, key=lambda c: priority.get(c.status, 0)).status
 
 
-async def _stream_turn(thread_id: str, message: str):
+async def _stream_turn(
+    thread_id: str, message: str, diagnosis_seed: dict | None = None
+):
     """Run one turn, yielding SSE events as each graph node completes."""
     graph = build_graph(_store)
     input_state = create_initial_state()
     input_state["current_question"] = message
+    if diagnosis_seed:
+        input_state["diagnosis_seed"] = diagnosis_seed
     tracker = EventTracker()
 
     try:
@@ -182,7 +277,7 @@ async def _stream_turn(thread_id: str, message: str):
 @app.post("/api/chat/stream")
 async def chat_stream(req: StreamChatRequest):
     return StreamingResponse(
-        _stream_turn(req.thread_id, req.message),
+        _stream_turn(req.thread_id, req.message, req.diagnosis_seed),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -190,7 +285,12 @@ async def chat_stream(req: StreamChatRequest):
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
-    state = await run_turn(req.thread_id, req.message, store=_store)
+    state = await run_turn(
+        req.thread_id,
+        req.message,
+        store=_store,
+        diagnosis_seed=req.diagnosis_seed,
+    )
     last_assistant = next(
         (m for m in reversed(state["messages_recent"]) if m["role"] == "assistant"),
         None,
@@ -198,6 +298,7 @@ async def chat(req: ChatRequest):
     return {
         "answer": last_assistant["content"] if last_assistant else "",
         "suggested_actions": state.get("suggested_actions") or [],
+        "diagnosis": state.get("diagnosis"),
         "turn_count": state["turn_count"],
         "state": state,
     }

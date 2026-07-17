@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "namespace": "sanicetve1-dev",
+  "app": "flow-healthy",
+  "expected_root_cause": "healthy",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "traffic", "status": "ok", "detail": "5/5 HTTP 200"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "ok", "detail": "2 ready backends"},
+    {"hop": "workload", "status": "ok", "detail": "Deployment 2/2 ready"},
+    {"hop": "pods", "status": "ok", "detail": "2 Running"},
+    {"hop": "container", "status": "ok", "detail": "Containers ready"}
+  ],
+  "workload": {
+    "kind": "Deployment",
+    "name": "flow-healthy",
+    "desired": 2,
+    "ready": 2
+  },
+  "pods": [
+    {
+      "name": "flow-healthy-5c97f4b84c-aaaa",
+      "phase": "Running",
+      "ready": true,
+      "symptoms": []
+    },
+    {
+      "name": "flow-healthy-5c97f4b84c-bbbb",
+      "phase": "Running",
+      "ready": true,
+      "symptoms": []
+    }
+  ],
+  "events": [],
+  "resources": {},
+  "evidence_refs": ["fixture:flow-healthy"]
+}

@@ -53,3 +53,34 @@ def test_list_pods_first_is_not_session_reference():
     )
     assert hints == []
     assert confidence == 1.0
+
+
+def test_dashboard_investigate_handoff_does_not_clarify():
+    """'this app' / 'other apps' in card prompts must not look like math pronouns."""
+    question = (
+        "Investigate ONLY app 'flow-broken' in namespace 'sanicetve1-dev'. "
+        "Scope: resources labeled app=flow-broken (pods, Service, Route, Endpoints). "
+        "Do NOT use other apps in the same namespace as evidence "
+        "(ignore neighbors like flow-healthy unless the user asks). "
+        "Dashboard failing hops: Endpoints=fail (0 ready); Pods=fail (No matching pods). "
+        "List pods and events for label app=flow-broken only; "
+        "cite only this app's resources. Suggested oc commands must target this app."
+    )
+    hints, confidence = resolve(question, [])
+    assert hints == []
+    assert confidence == 1.0
+
+
+def test_this_app_follow_up_still_resolves_from_session():
+    """Bare 'this app' with session subjects remains a reference for chat follow-ups."""
+    subjects = [
+        Entity(
+            type="deployment",
+            name="flow-broken",
+            namespace="sanicetve1-dev",
+            last_mentioned_turn=1,
+        )
+    ]
+    hints, confidence = resolve("is this app healthy?", subjects)
+    assert confidence == 0.9
+    assert hints[0]["entity"]["name"] == "flow-broken"

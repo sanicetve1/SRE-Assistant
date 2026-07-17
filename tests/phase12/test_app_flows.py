@@ -80,6 +80,10 @@ def test_flow_broken_highlights_endpoints_and_pods(ocp_env):
     assert "CreateContainerConfigError" in _hop_by_id(app_report, "pods").detail
     assert app_report.investigate_prompt is not None
     assert "flow-broken" in app_report.investigate_prompt
+    assert "Investigate ONLY app" in app_report.investigate_prompt
+    assert "app=flow-broken" in app_report.investigate_prompt
+    assert "Do NOT use other apps" in app_report.investigate_prompt
+    assert "CreateContainerConfigError" in app_report.investigate_prompt or "Pods=" in app_report.investigate_prompt
 
 
 def test_failing_apps_sorted_first(ocp_env):

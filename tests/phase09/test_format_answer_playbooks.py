@@ -19,8 +19,8 @@ async def test_format_answer_appends_playbook_steps(ocp_env):
         "## Finding\nredis-abc is in CrashLoopBackOff.\n\n"
         "## Evidence\n- pod list\n\n"
         "## Assessment\nRestart loop.\n\n"
-        "## Suggested next steps\n"
-        "1. Ask for logs.\n\n"
+        "## Operator actions\n"
+        "1. Fix the crashing app.\n\n"
         "## Risk\nread-only"
     )
     state["evidence_this_turn"] = [

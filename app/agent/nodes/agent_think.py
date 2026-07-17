@@ -22,6 +22,7 @@ from app.agent.llm import (
     tools_to_openai_format,
     unsanitize_tool_name,
 )
+from app.agent.investigation import maybe_force_tool_gathering
 from app.agent.playbook_hints import format_playbook_hint_block
 from app.agent.prompts import get_system_prompt
 from app.agent.state import AgentState
@@ -136,7 +137,11 @@ def make_agent_think(llm):
                 )
             state["final_answer"] = content
             state["status"] = "answering"
-            logger.info("agent_think: ready to answer")
+            # SRE policy: keep gathering with allowed read tools before answering
+            if maybe_force_tool_gathering(state):
+                logger.info("agent_think: deferred answer — forcing next read tool")
+            else:
+                logger.info("agent_think: ready to answer")
         return state
 
     return agent_think

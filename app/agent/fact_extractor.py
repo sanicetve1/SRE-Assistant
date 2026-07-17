@@ -15,7 +15,15 @@ from app.agent.state import AgentState, Entity, Fact
 logger = logging.getLogger(__name__)
 
 _FAILING_PHASES = {"Failed", "Pending", "Unknown"}
-_FAILING_REASONS = {"CrashLoopBackOff", "Error", "ImagePullBackOff", "OOMKilled"}
+_FAILING_REASONS = {
+    "CrashLoopBackOff",
+    "Error",
+    "ImagePullBackOff",
+    "ErrImagePull",
+    "OOMKilled",
+    "CreateContainerConfigError",
+    "InvalidImageName",
+}
 
 
 class FactExtractor(Protocol):
@@ -277,7 +285,15 @@ def _pod_symptom(pod: dict) -> str:
 
 
 def _symptom_severity(symptom: str, phase: str, name: str) -> str:
-    if symptom in {"CrashLoopBackOff", "ImagePullBackOff", "OOMKilled", "Error"}:
+    if symptom in {
+        "CrashLoopBackOff",
+        "ImagePullBackOff",
+        "ErrImagePull",
+        "OOMKilled",
+        "Error",
+        "CreateContainerConfigError",
+        "InvalidImageName",
+    }:
         return "high"
     if phase in _FAILING_PHASES:
         return "medium"

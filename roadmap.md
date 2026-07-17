@@ -1,10 +1,30 @@
 # OCP-Agent Roadmap
 
-> **Last updated:** 2026-07-15 (Phase 14 change/traffic layer shipped)  
+> **Last updated:** 2026-07-16 (Diagnostic engine track drafted)  
 > **Baseline:** Phases 1–14 complete  
-> **Related docs:** [phases/BUILD-ORDER.md](phases/BUILD-ORDER.md) (shipped work), [Architecture-nodes.md](Architecture-nodes.md) (graph design), [architecture.md](architecture.md) (platform/deployment).
+> **Related docs:** [phases/BUILD-ORDER.md](phases/BUILD-ORDER.md) (shipped work), [diagnostic/README.md](diagnostic/README.md) (**root-cause engine** D01–D07), [Architecture-nodes.md](Architecture-nodes.md) (graph design), [architecture.md](architecture.md) (platform/deployment).
 
 This roadmap tracks **what to build next** to move the agent from *informative* (raw cluster data) to *valuable* (actionable investigation guidance). Update this file when a item ships, is deprioritized, or scope changes.
+
+---
+
+## Priority: Diagnostic engine track (next major value)
+
+Chat + dashboard gather evidence, but **root cause and stop/next-probe are still LLM-led**. The dedicated track under [`diagnostic/`](diagnostic/README.md) adds an engine-controlled hop walk + cause catalog **without breaking** Phases 1–14 (modes: `off` → `shadow` → `gather` → `full`).
+
+| Phase | Folder | Outcome |
+|-------|--------|---------|
+| D01 | [contracts](diagnostic/phase-d01-contracts-fixtures/) | Types + fixtures |
+| D02 | [offline scorer](diagnostic/phase-d02-offline-scorer/) | `diagnose()` on fixtures |
+| D03 | [shadow](diagnostic/phase-d03-shadow-mode/) | Diagnosis on state; answers unchanged |
+| D04 | [engine gather](diagnostic/phase-d04-engine-gather/) | Engine owns `next_probe` |
+| D05 | [verdict binding](diagnostic/phase-d05-verdict-binding/) | Report + Copy from `root_cause` |
+| D06 | [dashboard seed](diagnostic/phase-d06-dashboard-seed/) | Skip healthy hops from AppFlow |
+| D07 | [catalog harden](diagnostic/phase-d07-catalog-hardening/) | Strict app scope + more causes |
+
+**Build order:** [diagnostic/BUILD-ORDER.md](diagnostic/BUILD-ORDER.md) · **Design:** [diagnostic/ARCHITECTURE.md](diagnostic/ARCHITECTURE.md)
+
+Recommended start: **D01** (zero runtime risk). Do not enable mode `full` until D05 gate passes.
 
 ---
 
@@ -23,6 +43,7 @@ This roadmap tracks **what to build next** to move the agent from *informative* 
 | Dashboard evidence + hop `oc` commands | ✅ Phase 13 |
 | Route HTTP probe + change context | ✅ Phase 14 |
 | Cluster insights correlations | ⬜ Phase 15 |
+| **Diagnostic engine (root cause)** | ⬜ [D01–D07](diagnostic/README.md) — drafted |
 | Approval + remediation + verify | ⬜ Agent Phase 16 (future) |
 
 **Known sandbox constraints:** `pods_list` at cluster scope fails; agent adapts to `resources_list` per namespace. `namespaces_list` / `nodes_top` may fail without cluster-admin.
