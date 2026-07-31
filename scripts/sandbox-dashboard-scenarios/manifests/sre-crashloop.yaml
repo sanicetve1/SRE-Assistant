@@ -1,0 +1,55 @@
+# A deployment with a repeatedly failing container process.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sre-crashloop
+  labels:
+    app: sre-crashloop
+    demo.ocp-agent.io/suite: dashboard-scenarios
+    demo.ocp-agent.io/scenario: crashloop
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: sre-crashloop}}
+  template:
+    metadata:
+      labels:
+        app: sre-crashloop
+        demo.ocp-agent.io/suite: dashboard-scenarios
+    spec:
+      containers:
+        - name: app
+          image: registry.redhat.io/ubi9/ubi-minimal:latest
+          command: ["sh", "-c", "echo intentional dashboard scenario failure; exit 1"]
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sre-crashloop
+  labels:
+    app: sre-crashloop
+    demo.ocp-agent.io/suite: dashboard-scenarios
+spec:
+  selector: {app: sre-crashloop}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: sre-crashloop
+  labels:
+    app: sre-crashloop
+    demo.ocp-agent.io/suite: dashboard-scenarios
+spec:
+  to: {kind: Service, name: sre-crashloop}
+  port: {targetPort: http}
+  tls: {termination: edge}

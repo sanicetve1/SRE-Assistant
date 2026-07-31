@@ -31,12 +31,54 @@ def _cm_detail(cm: dict) -> str | None:
     return f"{keys} keys" if keys else None
 
 
-def _secret_detail(sec: dict) -> str | None:
+def _secret_detail(sec: dict, *, is_pull: bool = False) -> str | None:
+    from app.scanner.enrichment.pull_secret import pull_secret_detail, pull_secret_status
+
+    if is_pull or sec.get("type") == "kubernetes.io/dockerconfigjson":
+        status = pull_secret_status(sec)
+        return pull_secret_detail(_name(sec), status)
     typ = sec.get("type")
     keys = len((sec.get("data") or {}))
     if typ and keys:
         return f"{typ} · {keys} keys"
     return typ or (f"{keys} keys" if keys else None)
+
+
+def _secret_group(
+    read: tuple[AccessState, Any, str | None] | None,
+    ref_names: set[str],
+    pull_names: set[str],
+) -> ResourceGroup:
+    from app.scanner.enrichment.pull_secret import pull_secret_detail, pull_secret_status
+
+    if read is None:
+        return ResourceGroup(kind="Secret", state="unavailable", note="not supported by client")
+    state, data, note = read
+    if state != "ok":
+        return ResourceGroup(kind="Secret", state=state, note=note)
+
+    by_name = {_name(obj): obj for obj in (data or []) if _name(obj)}
+    items: list[ResourceRef] = []
+    for name in sorted(ref_names):
+        obj = by_name.get(name)
+        is_pull = name in pull_names
+        if obj is None and is_pull:
+            items.append(
+                ResourceRef(
+                    kind="Secret",
+                    name=name,
+                    detail=pull_secret_detail(name, "missing"),
+                )
+            )
+            continue
+        if obj is None:
+            continue
+        detail = _secret_detail(obj, is_pull=is_pull)
+        items.append(ResourceRef(kind="Secret", name=name, detail=detail))
+
+    if not items:
+        return ResourceGroup(kind="Secret", state="not_used")
+    return ResourceGroup(kind="Secret", state="ok", items=items)
 
 
 def _pvc_detail(pvc: dict) -> str | None:
@@ -116,7 +158,7 @@ def build_resource_groups(
 
     return [
         _group_from_refs("ConfigMap", reads.get("ConfigMap"), refs["configmaps"], _cm_detail),
-        _group_from_refs("Secret", reads.get("Secret"), refs["secrets"], _secret_detail),
+        _secret_group(reads.get("Secret"), refs["secrets"], refs.get("pull_secrets", set())),
         _group_from_refs("PVC", reads.get("PVC"), refs["pvcs"], _pvc_detail),
         _hpa_group(reads.get("HPA"), workload_kind, app_name),
     ]

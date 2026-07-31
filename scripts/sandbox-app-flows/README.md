@@ -5,9 +5,9 @@ Route → Service → Endpoints → Pod → Node story on the dashboard.
 
 | App | Stack | Scenario |
 |-----|-------|----------|
-| **flow-healthy** | Deployment (2), Service, Route, ConfigMap | All green — 2/2 replicas, HTTP 200 |
-| **flow-degraded** | StatefulSet (2), Service, Route, ConfigMap | ~50% HTTP 500 — pod-0 errors, pod-1 OK (tcp readiness keeps both in Service) |
-| **flow-broken** | Deployment (2), Service, Route, ConfigMap | Recent bad deploy — `CreateContainerConfigError` (missing ConfigMap key) |
+| **flow-healthy** | Deployment (2), Service, Route, ConfigMap, Secret, PVC, HPA, PDB, ServiceAccount | All green — real CPU/memory metrics, full platform inventory |
+| **flow-degraded** | StatefulSet (2), Service, Route, ConfigMap, Secret, PDB, **NetworkPolicy** | ~50% HTTP 500 + real metrics; platform section shows NP/PDB; diagnosis `traffic_http_error` |
+| **flow-broken** | Deployment (2), Service, Route, ConfigMap, Secret, PVC | Bad ConfigMap key — enrichment shows Secret/PVC refs while pods Pending |
 
 Label: `demo.ocp-agent.io/suite=app-flows`
 
@@ -41,20 +41,30 @@ curl -k "https://$(oc get route flow-healthy -o jsonpath='{.spec.host}')"
 & "D:\Program\OC\oc.exe" get endpoints flow-broken -n sanicetve1-dev
 ```
 
-## Expected dashboard story (future app-flow view)
+## Expected dashboard story
 
 ```
-flow-healthy:  Route ✓ → Service ✓ → Endpoints 2 ✓ → Pods 2 Running ✓
-flow-degraded: Route ✓ → Service ✓ → Endpoints 2 ⚠ → Pods 2 Running (1 returns 500) ⚠
-flow-broken:   Route ✓ → Service ✓ → Endpoints 0 ✗ → Pods CreateContainerConfigError ✗
+flow-healthy:  metrics bars + HPA/PDB/PVC/Secret + diagnosis healthy
+flow-degraded: metrics bars + NP/PDB + diagnosis traffic_http_error (~50% HTTP 500)
+flow-broken:   ConfigMap/Secret/PVC inventory + diagnosis config_key_missing
 ```
 
 ## Sandbox limits
 
 - No LoadBalancer / Ingress (Routes only — correct for OCP)
-- NetworkPolicy / HPA may be quota-blocked — not included
-- ~6 pods + existing test-playbook pods — stay within Developer Sandbox quota
+- NetworkPolicy on **flow-degraded** blocks ingress from the Route (by design for PD demo)
+- HPA/PDB/PVC/Secret on **flow-healthy** for enrichment metrics
+- ~6 pods + platform objects — within Developer Sandbox quota
 - Images: `registry.redhat.io/ubi9/python-311` (requires `oc login` to Red Hat registry)
+
+## Dashboard flags (agent `.env`)
+
+```env
+DASHBOARD_DIAGNOSIS=true
+DASHBOARD_PROBE_ROUTES=true
+APP_CARD_ENRICHMENT=true
+DIAGNOSTIC_PLATFORM_CAUSES=true
+```
 
 ## Cleanup
 

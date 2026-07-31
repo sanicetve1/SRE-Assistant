@@ -1,4 +1,4 @@
-"""Phase AE7 — collapsible App vs Platform UI (TC-AE7-*)."""
+"""Phase AE7 / SRE card — Details drawer + section layout (TC-AE7-*)."""
 
 from __future__ import annotations
 
@@ -7,22 +7,24 @@ from fastapi.testclient import TestClient
 from app.web.server import app
 
 
-def test_served_html_collapse_hooks():  # TC-AE7-01/02
+def test_served_html_details_drawer_hooks():  # TC-AE7-01/02
     html = TestClient(app).get("/").text
     for marker in (
-        "renderEnrCollapse",
-        "enr-collapse",
-        "App metrics",
-        "Platform context",
-        "ENR_APP_KINDS",
+        "renderDetailsDrawer",
+        "details-drawer",
+        "details-tab",
+        "Runtime",
+        "Environment",
+        "Events",
         "ENR_PLATFORM_KINDS",
         "splitEnrResources",
+        "filterPlatformForApp",
     ):
         assert marker in html, f"missing: {marker}"
 
 
-def test_collapse_toggle_handler():  # TC-AE7-03
+def test_details_toggle_handler():  # TC-AE7-03
     html = TestClient(app).get("/").text
-    assert 'data-enr-toggle' in html
-    assert "enr-collapse-head" in html
-    assert "collapsedEnrSections" in html
+    assert "data-details-toggle" in html
+    assert "details-drawer-head" in html
+    assert "expandedDetailsDrawers" in html

@@ -27,6 +27,30 @@ data:
             return
 
     port = int(os.environ.get("PORT", "8080"))
+    import threading
+    import time
+
+    _burn_chunks = []
+
+    def _start_metrics_burn():
+        burn_mb = int(os.environ.get("METRICS_BURN_MB", "12"))
+
+        def _mem_loop():
+            while True:
+                _burn_chunks.append(bytearray(1024 * 1024))
+                while len(_burn_chunks) > burn_mb:
+                    _burn_chunks.pop(0)
+                time.sleep(0.2)
+
+        def _cpu_loop():
+            while True:
+                sum(i * i for i in range(12000))
+
+        if burn_mb > 0:
+            threading.Thread(target=_mem_loop, daemon=True).start()
+            threading.Thread(target=_cpu_loop, daemon=True).start()
+
+    _start_metrics_burn()
     HTTPServer(("0.0.0.0", port), Handler).serve_forever()
 ---
 apiVersion: apps/v1
@@ -49,10 +73,19 @@ spec:
         app: flow-healthy
         demo.ocp-agent.io/scenario: healthy
     spec:
+      serviceAccountName: flow-healthy-sa
       containers:
         - name: app
           image: registry.redhat.io/ubi9/python-311:latest
           command: ["python", "/scripts/server.py"]
+          env:
+            - name: METRICS_BURN_MB
+              value: "16"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flow-healthy-secrets
+                  key: DB_PASSWORD
           ports:
             - containerPort: 8080
               name: http
@@ -70,11 +103,11 @@ spec:
             periodSeconds: 10
           resources:
             requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
               cpu: 100m
-              memory: 64Mi
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
           volumeMounts:
             - name: scripts
               mountPath: /scripts

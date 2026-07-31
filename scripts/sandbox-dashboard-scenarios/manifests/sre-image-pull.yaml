@@ -1,0 +1,51 @@
+# A non-existent tag reliably surfaces ErrImagePull / ImagePullBackOff.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sre-image-pull
+  labels:
+    app: sre-image-pull
+    demo.ocp-agent.io/suite: dashboard-scenarios
+    demo.ocp-agent.io/scenario: image-pull
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: sre-image-pull}}
+  template:
+    metadata:
+      labels:
+        app: sre-image-pull
+        demo.ocp-agent.io/suite: dashboard-scenarios
+    spec:
+      containers:
+        - name: app
+          image: registry.redhat.io/ubi9/ubi-minimal:tag-does-not-exist-dashboard-test
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sre-image-pull
+  labels:
+    app: sre-image-pull
+    demo.ocp-agent.io/suite: dashboard-scenarios
+spec:
+  selector: {app: sre-image-pull}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: sre-image-pull
+  labels:
+    app: sre-image-pull
+    demo.ocp-agent.io/suite: dashboard-scenarios
+spec:
+  to: {kind: Service, name: sre-image-pull}
+  port: {targetPort: http}
+  tls: {termination: edge}

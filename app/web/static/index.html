@@ -6,23 +6,32 @@
 <title>OCP Agent — Dashboard + Chat (Phase 12)</title>
 <style>
   :root {
-    --bg: #0f1419;
-    --panel: #1a2029;
-    --panel2: #141a22;
-    --border: #2a3441;
-    --text: #d6dee8;
-    --muted: #7d8a99;
-    --accent: #4f9cf9;
-    --green: #3fb950;
-    --red: #f85149;
-    --amber: #d29922;
+    --bg: #020617;
+    --panel: rgba(15, 23, 42, 0.88);
+    --panel-solid: #0f172a;
+    --panel2: #020617;
+    --border: #1e293b;
+    --border-strong: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #34d399;
+    --red: #f87171;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --rose-bg: rgba(76, 5, 25, 0.45);
+    --rose-border: rgba(244, 63, 94, 0.35);
+    --amber-bg: rgba(69, 26, 3, 0.4);
+    --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     background: var(--bg); color: var(--text);
-    font-family: "Segoe UI", system-ui, sans-serif;
+    font-family: var(--font-sans);
     height: 100vh; display: flex; flex-direction: column;
   }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   header {
     padding: 12px 20px; border-bottom: 1px solid var(--border);
     display: flex; align-items: center; gap: 14px; background: var(--panel2);
@@ -103,6 +112,7 @@
   }
   .status-pill.pass { color: var(--green); border-color: #1f4d2e; }
   .status-pill.warn { color: var(--amber); border-color: #4d3d14; }
+  .status-pill.degraded { color: #e0a060; border-color: #5c3d14; }
   .status-pill.fail { color: var(--red); border-color: #5c2326; }
   .status-pill.no_access,
   .status-pill.unavailable { color: var(--muted); }
@@ -120,22 +130,320 @@
   .dash-panel.active { display: block; }
   .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
   .app-card {
-    padding: 14px 16px; border-radius: 10px; background: var(--panel);
+    padding: 14px 16px; border-radius: 12px; background: var(--panel);
     border: 1px solid var(--border);
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
   }
-  .app-card.fail { border-left: 3px solid var(--red); }
-  .app-card.warn { border-left: 3px solid var(--amber); }
-  .app-card.pass { border-left: 3px solid var(--green); }
+  .app-card:hover { box-shadow: 0 4px 20px rgba(0,0,0,0.35); }
+  .app-card.fail {
+    border-left: 3px solid var(--red);
+    box-shadow: inset 4px 0 0 rgba(248,113,113,0.08);
+  }
+  .app-card.warn {
+    border-left: 3px solid var(--amber);
+    box-shadow: inset 4px 0 0 rgba(251,191,36,0.06);
+  }
+  .app-card.degraded {
+    border-left: 3px solid #e0a060;
+    box-shadow: inset 4px 0 0 rgba(224,160,96,0.06);
+  }
+  .app-card.pass {
+    border-left: 3px solid var(--green);
+  }
+  .recent-change-badge {
+    display: inline-block; margin-left: 6px; font-size: 10px; padding: 1px 6px;
+    border-radius: 4px; border: 1px solid #3d5a80; color: #9ec1ff; background: #152033;
+  }
+  .ns-root-cause-banner {
+    display: flex; align-items: flex-start; gap: 14px;
+    margin-bottom: 14px; padding: 14px 16px; border-radius: 12px;
+    background: var(--rose-bg); border: 1px solid var(--rose-border);
+    color: #fecdd3; font-size: 13px; line-height: 1.45;
+    box-shadow: 0 0 24px rgba(244, 63, 94, 0.12);
+  }
+  .ns-root-cause-banner.severity-medium {
+    background: var(--amber-bg); border-color: rgba(251, 191, 36, 0.35);
+    color: #fde68a; box-shadow: 0 0 24px rgba(251, 191, 36, 0.1);
+  }
+  .ns-root-cause-banner strong { color: #fff; font-size: 13px; }
+  .ns-banner-icon {
+    flex-shrink: 0; width: 36px; height: 36px; border-radius: 10px;
+    display: grid; place-items: center;
+    background: rgba(244, 63, 94, 0.25);
+    box-shadow: 0 0 16px rgba(244, 63, 94, 0.45);
+  }
+  .ns-banner-icon svg { width: 18px; height: 18px; stroke: var(--rose); }
+  .ns-banner-body { flex: 1; min-width: 0; }
+  .ns-banner-meta { margin-top: 4px; font-size: 12px; opacity: 0.9; }
+  .ns-banner-actions { flex-shrink: 0; display: flex; align-items: center; }
+  .ns-banner-triage-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 600; padding: 7px 12px; border-radius: 8px;
+    border: 1px solid rgba(248, 250, 252, 0.2); background: rgba(15, 23, 42, 0.55);
+    color: #fff; cursor: pointer; white-space: nowrap;
+  }
+  .ns-banner-triage-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .ns-banner-triage-btn svg { width: 14px; height: 14px; }
+
+  /* UI2 — quota metric cards */
+  .quota-card-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px; margin-top: 8px;
+  }
+  .quota-metric-card {
+    padding: 12px 14px; border-radius: 12px;
+    background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border);
+  }
+  .quota-metric-card.hot {
+    border-color: rgba(248, 113, 113, 0.55);
+    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.15);
+  }
+  .quota-metric-card.warn-hot {
+    border-color: rgba(251, 191, 36, 0.55);
+  }
+  .quota-metric-card .q-name {
+    font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 8px;
+  }
+  .quota-metric-row { margin-bottom: 8px; }
+  .quota-metric-row:last-child { margin-bottom: 0; }
+  .quota-metric-head {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 8px; margin-bottom: 4px; font-size: 11px; color: var(--muted);
+  }
+  .quota-metric-head .q-label { text-transform: uppercase; letter-spacing: 0.03em; }
+  .quota-pct-badge {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .quota-pct-badge.hot { color: var(--red); border-color: rgba(248,113,113,.45); background: rgba(127,29,29,.25); }
+  .quota-pct-badge.warn { color: var(--amber); border-color: rgba(251,191,36,.4); background: rgba(69,26,3,.35); }
+  .quota-bar {
+    height: 7px; border-radius: 999px; background: #0b1220; border: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .quota-bar-fill {
+    display: block; height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+  }
+  .quota-bar-fill.warn { background: linear-gradient(90deg, #d97706, #fbbf24); }
+  .quota-bar-fill.hot { background: linear-gradient(90deg, #dc2626, #fb7185); }
+  .quota-metric-val {
+    margin-top: 3px; font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+  }
+
+  /* UI3 — dense workload table */
+  .app-compact-wrap {
+    overflow-x: auto; margin-top: 4px;
+    border: 1px solid var(--border); border-radius: 12px;
+    background: rgba(15, 23, 42, 0.55);
+  }
+  #appCompactTable {
+    width: 100%; border-collapse: collapse; font-size: 12.5px;
+  }
+  #appCompactTable thead th {
+    position: sticky; top: 0; z-index: 1;
+    text-align: left; padding: 10px 12px;
+    background: #0b1220; color: var(--muted); font-weight: 600; font-size: 10px;
+    text-transform: uppercase; letter-spacing: 0.05em;
+    border-bottom: 1px solid var(--border);
+  }
+  #appCompactTable td {
+    text-align: left; padding: 9px 12px; border-bottom: 1px solid rgba(30, 41, 59, 0.9);
+    vertical-align: middle;
+  }
+  #appCompactTable tbody tr { transition: background-color 0.15s ease; }
+  #appCompactTable tbody tr:hover { background: rgba(30, 41, 59, 0.4); }
+  #appCompactTable .compact-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  #appCompactTable .compact-actions button {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; padding: 4px 8px; border-radius: 7px; cursor: pointer;
+    border: 1px solid var(--border); background: rgba(15, 23, 42, 0.8); color: var(--text);
+  }
+  #appCompactTable .compact-actions button:hover { border-color: var(--accent); color: var(--accent); }
+  #appCompactTable .compact-actions button svg { width: 13px; height: 13px; }
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap;
+  }
+  .status-icon { width: 11px; height: 11px; flex-shrink: 0; stroke: currentColor; }
+  .status-badge.fail { color: #fecaca; background: rgba(127,29,29,.35); border-color: rgba(248,113,113,.4); }
+  .status-badge.warn { color: var(--amber); background: rgba(69,26,3,.35); border-color: rgba(251,191,36,.35); }
+  .status-badge.degraded { color: #fde68a; background: rgba(69,26,3,.4); border-color: rgba(251,191,36,.4); }
+  .status-badge.pass { color: #a7f3d0; background: rgba(6,78,59,.35); border-color: rgba(52,211,153,.35); }
+  .status-badge.no_access,
+  .status-badge.unavailable { color: var(--muted); background: rgba(15,23,42,.6); }
+  .compact-row.fail td { background: rgba(127, 29, 29, 0.06); }
+  .compact-row.warn td { background: rgba(69, 26, 3, 0.06); }
+  .compact-row.degraded td { background: rgba(69, 26, 3, 0.04); }
+  .ct-name { font-weight: 500; color: var(--text); }
+  .ct-kind { color: var(--muted); font-size: 11.5px; }
+  .ct-hop { color: var(--muted); font-size: 11.5px; }
+  .ct-reason { color: var(--text); max-width: 200px; }
+  .ct-footprint { white-space: nowrap; }
+  .footprint-pill {
+    display: inline-block; font-family: var(--font-mono); font-size: 10px;
+    padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border);
+    margin-right: 4px; color: var(--muted);
+  }
+  .footprint-pill.ok { color: var(--muted); }
+  .footprint-pill.warn { color: var(--amber); border-color: rgba(251,191,36,.4); background: rgba(69,26,3,.2); }
+  .footprint-pill.hot { color: var(--red); border-color: rgba(248,113,113,.4); background: rgba(127,29,29,.2); }
+
+  /* UI4 — drawer motion */
+  .investigation-backdrop {
+    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.55); z-index: 39;
+    opacity: 1; transition: opacity 0.2s ease;
+  }
+  .investigation-backdrop[hidden] { display: none !important; }
+  .investigation-drawer {
+    position: fixed; top: 0; right: 0; width: min(520px, 100vw); height: 100vh;
+    background: var(--panel-solid); border-left: 1px solid var(--border);
+    z-index: 40; display: flex; flex-direction: column;
+    box-shadow: -16px 0 40px rgba(0,0,0,0.45);
+    transform: translateX(0);
+    transition: transform 0.22s ease;
+  }
+  .investigation-drawer[hidden] {
+    display: flex !important; transform: translateX(100%); pointer-events: none; visibility: hidden;
+  }
+  .investigation-drawer.is-open { transform: translateX(0); visibility: visible; pointer-events: auto; }
+  .investigation-drawer-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding: 16px 18px; border-bottom: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.9);
+  }
+  .investigation-drawer-head h3 { margin: 0; font-size: 16px; }
+  .investigation-drawer-body { padding: 12px 16px 24px; overflow-y: auto; flex: 1; }
+  .investigation-drawer-close {
+    border: 1px solid var(--border); background: rgba(15, 23, 42, 0.9); color: var(--text);
+    border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 12px;
+  }
+  .approval-handoff-note {
+    font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4;
+  }
   .app-card.no_access, .app-card.unavailable { border-left: 3px solid var(--muted); }
   .app-card.clickable { cursor: pointer; }
   .app-card.clickable:hover { border-color: var(--accent); }
-  .app-card-footer { margin-top: 12px; display: flex; justify-content: flex-end; }
+  .app-card.compact { padding: 12px 16px; }
+  .app-card.compact .card-compact-status {
+    font-size: 12px; color: var(--green); margin-top: 4px; line-height: 1.45;
+  }
+  .app-card.compact .card-compact-metrics {
+    font-size: 11px; color: var(--muted); margin-top: 2px;
+  }
+  .card-section {
+    margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
+  }
+  .card-section:first-of-type { margin-top: 8px; }
+  .card-section-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: .5px;
+    color: var(--muted); margin-bottom: 6px; font-weight: 600;
+  }
+  .verdict-strip {
+    padding: 8px 10px; border-radius: 8px; background: var(--bg);
+    border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  }
+  .verdict-strip.complete { border-left-color: var(--accent); }
+  .verdict-strip.probe { border-left-color: var(--amber); }
+  .verdict-strip.inconclusive { border-left-color: var(--muted); }
+  .verdict-strip.healthy { border-left-color: var(--green); }
+  .verdict-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .verdict-cause { font-size: 13px; font-weight: 600; text-transform: capitalize; }
+  .verdict-meta { font-size: 11px; color: var(--muted); }
+  .verdict-summary { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+  .why-list { list-style: none; font-size: 12px; line-height: 1.5; }
+  .why-list li { padding: 2px 0; color: var(--text); }
+  .why-list li::before { content: "• "; color: var(--muted); }
+  .actions-strip .diag-action { margin-bottom: 6px; }
+  .actions-toggle {
+    font-size: 11px; color: var(--accent); cursor: pointer; margin-top: 4px;
+    background: none; border: none; padding: 0;
+  }
+  .actions-toggle:hover { text-decoration: underline; }
+  .hop-path-toggle {
+    font-size: 11px; color: var(--accent); cursor: pointer; margin-top: 6px;
+    background: none; border: none; padding: 0; display: block;
+  }
+  .hop-path-toggle:hover { text-decoration: underline; }
+  .hop-summary-ok { font-size: 12px; color: var(--green); }
+  .details-drawer { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .details-drawer-head {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer;
+    background: var(--panel); user-select: none;
+  }
+  .details-drawer-head:hover { background: var(--bg); }
+  .details-drawer-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+  .details-drawer-chevron { color: var(--muted); font-size: 10px; width: 14px; }
+  .details-drawer-body { border-top: 1px solid var(--border); }
+  .details-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--panel2); }
+  .details-tab {
+    flex: 1; background: none; border: none; color: var(--muted); padding: 7px 8px;
+    font-size: 11px; cursor: pointer; border-bottom: 2px solid transparent;
+  }
+  .details-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .details-panel { padding: 8px 10px 10px; display: none; }
+  .details-panel.active { display: block; }
+  .platform-show-all {
+    font-size: 11px; color: var(--accent); cursor: pointer; margin-top: 6px;
+    background: none; border: none; padding: 0;
+  }
+  .platform-show-all:hover { text-decoration: underline; }
+  .enr-chip.chip-more { color: var(--accent); cursor: pointer; border-style: dashed; }
+  .app-card-footer { margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid var(--border); }
   .app-investigate-btn {
-    background: var(--accent); color: #fff; border: none;
+    background: rgba(56, 189, 248, 0.15); color: var(--accent);
+    border: 1px solid rgba(56, 189, 248, 0.4);
     padding: 6px 14px; border-radius: 8px; font-size: 12px; font-weight: 600;
     cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: background 0.15s, border-color 0.15s;
   }
-  .app-investigate-btn:hover { filter: brightness(1.1); }
+  .app-investigate-btn:hover { background: rgba(56, 189, 248, 0.25); border-color: var(--accent); }
+  .app-agentic-btn {
+    background: rgba(248, 113, 113, 0.1); color: var(--rose);
+    border: 1px solid rgba(251, 113, 133, 0.35);
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: background 0.15s;
+  }
+  .app-agentic-btn:hover { background: rgba(248, 113, 113, 0.2); }
+  .app-refresh-btn {
+    background: transparent; color: var(--muted); border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 8px; font-size: 12px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .app-refresh-btn:hover { border-color: var(--border-strong); color: var(--text); }
+  .triage-strip {
+    margin-top: 8px; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+    background: rgba(245, 158, 11, 0.08);
+  }
+  .triage-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .triage-title { font-size: 12px; font-weight: 700; color: var(--amber); }
+  .triage-top { font-size: 11px; color: var(--text); }
+  .triage-finding { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); }
+  .triage-finding:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+  .triage-finding-title { font-size: 12px; font-weight: 600; color: var(--text); }
+  .triage-finding-summary { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .triage-evidence { margin: 5px 0 0 14px; padding: 0; font-size: 11px; color: var(--text); }
+  .triage-reco { font-size: 11px; color: var(--text); margin-top: 4px; }
+  .triage-logs { margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .agentic-diag { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+  .agentic-diag-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .agentic-diag-title { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .4px; }
+  .agentic-diag-status { font-size: 11px; color: var(--muted); }
+  .agentic-diag-list { margin: 6px 0 0 14px; padding: 0; font-size: 11px; }
+  .remediation-plan { margin-top: 8px; }
+  .remediation-plan-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; margin-bottom: 4px; }
+  .remediation-plan-summary { font-size: 12px; color: var(--text); margin-bottom: 6px; }
+  .remediation-step { margin: 0 0 8px; padding: 6px 8px; border-left: 2px solid var(--border); }
+  .remediation-step.kind-mutate { border-left-color: var(--warn, #c9a227); }
+  .remediation-step.kind-advisory { border-left-color: var(--accent); }
+  .remediation-step-head { font-size: 12px; font-weight: 600; }
+  .remediation-step-kind { font-size: 10px; text-transform: uppercase; color: var(--muted); margin-right: 6px; }
+  .remediation-step-why, .remediation-step-expected, .remediation-step-result { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .remediation-step code { font-size: 11px; word-break: break-all; }
   .card-diagnosis {
     margin-top: 12px; padding: 10px 12px; border-radius: 8px;
     background: var(--bg); border: 1px solid var(--border);
@@ -187,6 +495,7 @@
   .enr-title { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 6px; }
   .cap-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-size: 11px; }
   .cap-label { width: 34px; color: var(--muted); flex-shrink: 0; }
+  .cap-label.wide { width: 120px; }
   .cap-bar { flex: 1; height: 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); overflow: hidden; }
   .cap-fill { height: 100%; display: block; }
   .cap-fill.ok { background: var(--green); }
@@ -194,6 +503,17 @@
   .cap-fill.crit { background: var(--red); }
   .cap-val { min-width: 130px; text-align: right; color: var(--muted); font-family: Consolas, monospace; }
   .cap-na { color: var(--muted); font-style: italic; }
+  .ns-quota-card {
+    margin: 8px 0; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg);
+  }
+  .ns-quota-name { font-size: 12px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+  .ns-lr-block { margin: 8px 0; }
+  .ns-lr-name { font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--text); }
+  .ns-lr-row { display: flex; gap: 10px; font-size: 11px; padding: 2px 0; }
+  .ns-lr-key { width: 110px; flex-shrink: 0; color: var(--muted); }
+  .ns-lr-key.wide { width: 160px; }
+  .ns-lr-val { color: var(--text); font-family: Consolas, monospace; }
   .enr-pod { display: flex; align-items: center; gap: 8px; font-size: 11px; padding: 2px 0; flex-wrap: wrap; }
   .enr-pod-name { font-family: Consolas, monospace; color: var(--text); }
   .enr-pod-mini { color: var(--muted); }
@@ -223,10 +543,14 @@
   .enr-coverage { margin-top: 10px; font-size: 10px; color: var(--muted); line-height: 1.45; }
   .enr-coverage strong { color: var(--text); font-weight: 600; }
   .app-card-header {
-    display: flex; justify-content: space-between; gap: 8px; margin-bottom: 10px;
+    display: flex; justify-content: space-between; gap: 10px; margin-bottom: 12px; align-items: flex-start;
   }
-  .app-card-header h3 { font-size: 14px; font-weight: 600; }
-  .app-card-header .ns { font-size: 11px; color: var(--muted); }
+  .app-card-header h3 { font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; }
+  .app-card-header .ns { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .app-card-header .status-pill {
+    flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
+    padding: 3px 10px; border-radius: 999px; text-transform: uppercase;
+  }
   .flow-tree { font-family: Consolas, monospace; font-size: 12px; line-height: 1.65; }
   .flow-line { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0; }
   .flow-line .glyph { color: var(--muted); width: 14px; flex-shrink: 0; }
@@ -250,6 +574,33 @@
     padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
   }
   .app-filters .probe-toggle input { accent-color: var(--accent); }
+  .ns-filter {
+    font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px;
+  }
+  .ns-filter label { white-space: nowrap; }
+  .ns-filter select {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    padding: 3px 8px; border-radius: 6px; font-size: 11px; max-width: 200px;
+  }
+  .app-view-switcher {
+    display: inline-flex; gap: 4px; margin-left: auto;
+  }
+  .app-view-switcher button {
+    background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    padding: 5px 12px; border-radius: 8px; font-size: 11px; cursor: pointer;
+  }
+  .app-view-switcher button.active { color: var(--text); border-color: var(--accent); background: #1f3a5f; }
+  .ns-platform-panel {
+    margin-bottom: 14px; padding: 12px 14px; border-radius: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-left: 3px solid #7c6bc9;
+  }
+  .ns-platform-title {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .4px; color: var(--muted); margin-bottom: 8px;
+  }
+  .ns-platform-meta { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
   .app-insight {
     font-size: 12px; color: var(--amber); margin-bottom: 8px; line-height: 1.45;
     padding: 6px 8px; background: #211b0e; border-radius: 6px; border: 1px solid #4d3d14;
@@ -458,15 +809,41 @@
     </div>
     <div class="dash-panel active" id="dashPanelApps">
       <div class="app-filters" id="appFilters">
+        <div class="ns-filter">
+          <label for="nsSelector">Namespace</label>
+          <select id="nsSelector" aria-label="Select namespace"></select>
+        </div>
         <button type="button" class="active" data-filter="all">All</button>
         <button type="button" data-filter="failing">Failing</button>
         <button type="button" data-filter="routes">Routes</button>
-        <button type="button" data-filter="demo">Demo</button>
+        <button type="button" data-filter="demo" title="Labeled demo.ocp-agent.io apps only">Demos</button>
         <label class="probe-toggle"><input type="checkbox" id="probeRoutes" /> HTTP probe</label>
+        <div class="app-view-switcher" id="appViewSwitcher">
+          <button type="button" data-view="cards" class="active">Cards</button>
+          <button type="button" data-view="compact">Compact</button>
+        </div>
       </div>
+      <div class="ns-platform-panel" id="nsPlatformPanel" style="display:none"></div>
+      <div id="nsRootCauseBanners" style="display:none"></div>
       <div class="summary-row" id="appSummaryRow"></div>
       <div class="app-grid" id="appGrid">
         <div class="hint">Loading application flows…</div>
+      </div>
+      <div class="app-compact-wrap" id="appCompactWrap" style="display:none">
+        <table id="appCompactTable">
+          <thead>
+            <tr>
+              <th>App</th>
+              <th>Type</th>
+              <th>Status</th>
+              <th>Failing hop</th>
+              <th>Top reason</th>
+              <th>Footprint</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
       </div>
     </div>
     <div class="dash-panel" id="dashPanelCluster">
@@ -520,6 +897,20 @@
   </aside>
 </main>
 
+<div class="investigation-backdrop" id="investigationBackdrop" hidden></div>
+<aside class="investigation-drawer" id="investigationDrawer" hidden>
+  <div class="investigation-drawer-head">
+    <div>
+      <h3 id="investigationDrawerTitle">Investigation</h3>
+      <div class="ns" id="investigationDrawerMeta"></div>
+    </div>
+    <button type="button" class="investigation-drawer-close" id="investigationDrawerClose">Close</button>
+  </div>
+  <div class="investigation-drawer-body" id="investigationDrawerBody">
+    <div class="hint">Select Investigate on a row to load detail.</div>
+  </div>
+</aside>
+
 <script>
 const $ = (id) => document.getElementById(id);
 
@@ -531,6 +922,9 @@ const $ = (id) => document.getElementById(id);
       probeRoutes = true;
       const probeEl = $("probeRoutes");
       if (probeEl) probeEl.checked = true;
+    }
+    if (info.watch_namespaces && info.watch_namespaces.length) {
+      initNamespaceSelector(info.watch_namespaces);
     }
     if (info.mode === "llm") {
       const ocp = info.providers && info.providers.includes("ocp-mcp");
@@ -564,13 +958,35 @@ const DASHBOARD_REFRESH_MS = 300000; // 5 minutes — manual Refresh always avai
 let healthRefreshTimer = null;
 let dashSubView = "apps";
 let appFilter = "all";
+let appListView = (typeof localStorage !== "undefined" && localStorage.getItem("ocpAppListView") === "compact")
+  ? "compact"
+  : "cards";
 let probeRoutes = false;
+let watchNamespaces = [];
+let selectedNamespace = "";
 let dashboardLoadInFlight = false;
 let dashboardLoadSeq = 0;
 let dashboardHasData = false;
 const expandedHops = new Set();
 const expandedEnrSections = new Set();
 const collapsedEnrSections = new Set();
+const expandedHopPaths = new Set();
+const expandedActionLists = new Set();
+const expandedDetailsDrawers = new Set();
+const activeDetailsTab = new Map();
+const expandedChipGroups = new Set();
+const expandedPlatformAll = new Set();
+
+const STATUS_SORT = { fail: 0, degraded: 1, warn: 2, no_access: 3, unavailable: 4, pass: 5 };
+
+function sortAppsBySeverity(apps) {
+  return [...apps].sort((a, b) => {
+    const sa = STATUS_SORT[a.overall_status] ?? 99;
+    const sb = STATUS_SORT[b.overall_status] ?? 99;
+    if (sa !== sb) return sa - sb;
+    return String(a.app || "").localeCompare(String(b.app || ""));
+  });
+}
 
 function showView(view) {
   const isDashboard = view === "dashboard";
@@ -621,12 +1037,33 @@ $("navChat").addEventListener("click", () => showView("chat"));
 $("refreshHealth").addEventListener("click", () => loadDashboardData({ force: true }));
 $("dashTabApps").addEventListener("click", () => setDashSubView("apps"));
 $("dashTabCluster").addEventListener("click", () => setDashSubView("cluster"));
-document.querySelectorAll("#appFilters button").forEach((btn) => {
+document.querySelectorAll("#appFilters button[data-filter]").forEach((btn) => {
   btn.addEventListener("click", () => {
     appFilter = btn.dataset.filter || "all";
-    document.querySelectorAll("#appFilters button").forEach((b) => {
+    document.querySelectorAll("#appFilters button[data-filter]").forEach((b) => {
       b.classList.toggle("active", b.dataset.filter === appFilter);
     });
+    loadDashboardData();
+  });
+});
+document.querySelectorAll("#appViewSwitcher button[data-view]").forEach((btn) => {
+  btn.classList.toggle("active", btn.dataset.view === appListView);
+  btn.addEventListener("click", () => {
+    const next = btn.dataset.view === "compact" ? "compact" : "cards";
+    if (next === appListView) return;
+    appListView = next;
+    try { localStorage.setItem("ocpAppListView", appListView); } catch (_) {}
+    document.querySelectorAll("#appViewSwitcher button[data-view]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === appListView);
+    });
+    // Avoid stale handlers from the other layout fighting clicks.
+    setAppListLayout(appListView);
+    if (appListView === "compact") {
+      $("appGrid").innerHTML = "";
+    } else {
+      const tbody = $("appCompactTable")?.querySelector("tbody");
+      if (tbody) tbody.innerHTML = "";
+    }
     loadDashboardData();
   });
 });
@@ -634,7 +1071,19 @@ $("probeRoutes").addEventListener("change", (e) => {
   probeRoutes = e.target.checked;
   loadDashboardData({ force: true });
 });
+const nsSelectorEl = $("nsSelector");
+if (nsSelectorEl) {
+  nsSelectorEl.addEventListener("change", (e) => {
+    selectedNamespace = e.target.value || "";
+    loadDashboardData({ force: true });
+  });
+}
 setDashSubView("apps");
+
+const investigationClose = $("investigationDrawerClose");
+if (investigationClose) investigationClose.addEventListener("click", closeInvestigationDrawer);
+const investigationBackdrop = $("investigationBackdrop");
+if (investigationBackdrop) investigationBackdrop.addEventListener("click", closeInvestigationDrawer);
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && $("dashboardView").classList.contains("active")) {
@@ -658,7 +1107,9 @@ function hopToggleId(appKey, hopIdx) {
 }
 
 function statusLabel(status) {
-  return status === "no_access" ? "no access" : status;
+  if (status === "no_access") return "no access";
+  if (status === "degraded") return "degraded";
+  return status;
 }
 
 function renderHealthSummary(summary) {
@@ -746,8 +1197,13 @@ function renderChangeContext(ctx) {
     parts.push(`${ctx.workload_kind} ${ctx.replicas_ready ?? 0}/${ctx.replicas_desired} ready`);
   }
   if (ctx.image) parts.push(ctx.image.split("/").pop().split(":").pop());
+  if (ctx.image_changed && ctx.previous_image) {
+    parts.push(`was ${String(ctx.previous_image).split("/").pop().split(":").pop()}`);
+  }
   if (ctx.change_cause) parts.push(ctx.change_cause);
+  if (ctx.gitops_source) parts.push(ctx.gitops_source);
   if (ctx.last_rollout_at) parts.push(`rollout ${ctx.last_rollout_at}`);
+  if (ctx.restarted_at) parts.push(`restarted ${ctx.restarted_at}`);
   if (ctx.failing_since) parts.push(ctx.failing_since);
   return parts.join(" · ");
 }
@@ -793,168 +1249,536 @@ function renderHopEvidence(hop, appKey, hopIdx) {
 
 let pendingDiagnosisSeed = null;
 
-function renderCardDiagnosis(diagnosis) {
-  if (!diagnosis || !diagnosis.root_cause) return "";
+const CAUSE_EVIDENCE_PRIORITY = {
+  config_key_missing: ["hop:pods", "hop:container", "resource:ConfigMap", "resource:Secret", "diagnosis"],
+  secret_key_missing: ["hop:pods", "resource:Secret", "diagnosis"],
+  traffic_http_error: ["hop:traffic", "hop:endpoints", "resource:NetworkPolicy", "diagnosis"],
+  network_policy_blocked: ["resource:NetworkPolicy", "hop:traffic", "hop:endpoints", "diagnosis"],
+  rollout_stuck: ["platform:rollout", "hop:endpoints", "resource:PDB", "diagnosis"],
+  resource_quota_exceeded: ["resource:ResourceQuota", "diagnosis", "events"],
+  pvc_pending: ["resource:PVC", "hop:pods", "diagnosis", "events"],
+  pdb_blocks_disruption: ["resource:PDB", "platform:rollout", "diagnosis"],
+  route_tls_misconfigured: ["resource:Route", "hop:route", "hop:traffic", "diagnosis"],
+  service_account_forbidden: ["resource:ServiceAccount", "hop:pods", "diagnosis"],
+  scaled_to_zero: ["platform:rollout", "hop:pods", "hop:endpoints", "diagnosis"],
+  no_pods: ["hop:pods", "hop:endpoints", "diagnosis"],
+  image_pull: ["hop:pods", "events", "diagnosis"],
+  crash_loop: ["hop:pods", "events", "diagnosis"],
+  readiness_failing: ["hop:endpoints", "hop:pods", "diagnosis"],
+  oom_killed: ["hop:pods", "events", "diagnosis"],
+  volume_mount_failed: ["hop:pods", "resource:PVC", "diagnosis"],
+  pod_unschedulable: ["hop:pods", "hop:nodes", "diagnosis"],
+  selector_mismatch: ["hop:endpoints", "hop:pods", "diagnosis"],
+  route_missing: ["hop:route", "diagnosis"],
+  healthy: [],
+};
+
+function diagnosisStatusClass(diagnosis) {
+  if (!diagnosis) return "inconclusive";
   const status = String(diagnosis.status || "");
-  const statusCls =
-    status === "complete" ? "complete" : status === "needs_probe" ? "probe" : "inconclusive";
-  const cause = String(diagnosis.root_cause).replace(/_/g, " ");
+  if (diagnosis.root_cause === "healthy") return "healthy";
+  if (status === "complete") return "complete";
+  if (status === "needs_probe") return "probe";
+  return "inconclusive";
+}
+
+function formatCause(cause) {
+  return String(cause || "").replace(/_/g, " ");
+}
+
+function diagnosisSummaryText(diagnosis) {
+  if (!diagnosis) return "";
+  if (diagnosis.llm_derived && diagnosis.llm_summary) return String(diagnosis.llm_summary);
+  if (diagnosis.summary) return String(diagnosis.summary);
+  return "";
+}
+
+function showInsightForApp(app) {
+  if (!app.insight) return false;
+  const cause = app.diagnosis?.root_cause;
+  return !cause || cause === "healthy";
+}
+
+function isAppSpecificName(name, appName) {
+  if (!name || !appName) return false;
+  return String(name).includes(String(appName));
+}
+
+function filterPlatformForApp(enr, app, diagnosis, nsSummary) {
+  if (!enr) return [];
+  const appName = app.app;
+  const rootCause = diagnosis?.root_cause;
+  const eventBlob = (enr.events || [])
+    .map((e) => `${e.reason || ""} ${e.message || ""}`)
+    .join(" ")
+    .toLowerCase();
+  const quotaRelevant =
+    rootCause === "resource_quota_exceeded" ||
+    /exceeded quota|forbidden: exceeded quota/.test(eventBlob);
+  const capacityRelevant =
+    rootCause === "pod_unschedulable" ||
+    /failedscheduling|insufficient (cpu|memory)|didn't match.*resources/.test(eventBlob);
+  const pullSecretRelevant =
+    rootCause === "image_pull_secret_missing" ||
+    (rootCause === "image_pull" &&
+      /imagepullbackoff|errimagepull|no basic auth|pull access denied/.test(eventBlob));
+
+  const { platform } = splitEnrResources(enr.resources);
+  let groups = platform
+    .filter((g) => {
+      if (g.state === "not_used") return false;
+      if (g.kind === "ResourceQuota" || g.kind === "LimitRange") return quotaRelevant;
+      if (g.kind === "NetworkPolicy") {
+        if (g.state === "ok" && g.items) {
+          return g.items.some((it) => isAppSpecificName(it.name, appName));
+        }
+        return g.state !== "ok";
+      }
+      return (
+        g.state === "rbac_denied" ||
+        (g.state === "ok" && g.items && g.items.length > 0) ||
+        (g.state && g.state !== "ok")
+      );
+    })
+    .map((g) => {
+      if (g.kind === "NetworkPolicy" && g.items) {
+        return {
+          ...g,
+          items: g.items.filter((it) => isAppSpecificName(it.name, appName)),
+        };
+      }
+      return g;
+    });
+
+  if (capacityRelevant && nsSummary && nsSummary.capacity) {
+    const cap = nsSummary.capacity;
+    const detail = formatCapacityHint(cap);
+    groups = [
+      ...groups,
+      {
+        kind: "SchedulingCapacity",
+        state: cap.state || "ok",
+        items: [{ kind: "SchedulingCapacity", name: nsSummary.namespace, detail }],
+      },
+    ];
+  }
+
+  if (pullSecretRelevant) {
+    const { app: appRes } = splitEnrResources(enr.resources || []);
+    appRes
+      .filter((g) => g.kind === "Secret" && g.state === "ok" && g.items && g.items.length)
+      .forEach((g) => groups.push(g));
+  }
+
+  return groups;
+}
+
+function formatCapacityHint(cap) {
+  const parts = [];
+  if (cap.cpu_headroom_pct != null) parts.push(`CPU headroom ${cap.cpu_headroom_pct}%`);
+  if (cap.mem_headroom_pct != null) parts.push(`Mem headroom ${cap.mem_headroom_pct}%`);
+  if (cap.unschedulable_pods > 0) parts.push(`${cap.unschedulable_pods} pod(s) Pending`);
+  return parts.join(" · ") || "scheduling pressure";
+}
+
+function nsSummaryForApp(app, summaries) {
+  return (summaries || []).find((s) => s.namespace === app.namespace);
+}
+
+function filterPlatformGroupsAll(enr) {
+  if (!enr) return [];
+  const { platform } = splitEnrResources(enr.resources);
+  return platform.filter((g) => g.state !== "not_used");
+}
+
+function hopMark(status) {
+  if (status === "pass") return "✓";
+  if (status === "fail") return "✗";
+  if (status === "warn") return "⚠";
+  return "—";
+}
+
+function renderHopLine(hop, idx, appKey, totalHops, opts) {
+  const options = opts || {};
+  const isLast = options.isLast != null ? options.isLast : idx === totalHops - 1;
+  const glyph = options.compact ? "" : isLast ? "└─" : "├─";
+  const cls = hop.status === "n/a" ? "n_a" : hop.status;
+  const mark = hopMark(hop.status);
+  const lineText = hopLineText(hop);
+  const hasDetail =
+    (hop.evidence && hop.evidence.length) || (hop.commands && hop.commands.length);
+  const expandCls = hasDetail ? " expandable" : "";
+  const toggleId = hopToggleId(appKey, idx);
+  const isExpanded = expandedHops.has(toggleId);
+  const evidenceHtml = hasDetail ? renderHopEvidence(hop, appKey, idx) : "";
+  return `<div class="flow-line ${cls}${expandCls}" data-hop-toggle="${toggleId}">
+    ${glyph ? `<span class="glyph">${glyph}</span>` : ""}
+    <span class="hop-detail">${escapeHtml(lineText)}${hasDetail ? (isExpanded ? " ▴" : " ▾") : ""}</span>
+    <span class="hop-status">${mark}</span>
+  </div>${evidenceHtml ? `<div class="hop-evidence-wrap" id="hop-wrap-${toggleId}" style="display:${isExpanded ? "" : "none"}">${evidenceHtml}</div>` : ""}`;
+}
+
+function renderHopSummary(hops, appKey) {
+  if (!hops || !hops.length) {
+    return `<div class="card-section"><div class="card-section-label">Where</div><div class="hop-summary-ok">No hop data</div></div>`;
+  }
+  const problemHops = hops.filter(
+    (h) => h.status === "fail" || h.status === "warn" || h.status === "unknown"
+  );
+  const showFull = expandedHopPaths.has(appKey);
+  let body;
+  if (!problemHops.length && !showFull) {
+    body = `<div class="hop-summary-ok">All hops OK — expand to see what was checked</div>`;
+  } else {
+    const lines = (showFull ? hops : problemHops)
+      .map((hop, idx) => {
+        const realIdx = showFull ? idx : hops.indexOf(hop);
+        return renderHopLine(hop, realIdx, appKey, hops.length, { compact: true, isLast: idx === (showFull ? hops : problemHops).length - 1 });
+      })
+      .join("");
+    body = `<div class="flow-tree">${lines}</div>`;
+  }
+  const toggleLabel = showFull
+    ? "Hide checks ▴"
+    : problemHops.length
+      ? "Show full path ▾"
+      : "Show what was checked ▾";
+  const toggleBtn = `<button type="button" class="hop-path-toggle" data-hop-path="${escapeAttr(appKey)}">${toggleLabel}</button>`;
+  return `<div class="card-section"><div class="card-section-label">Where</div>${body}${toggleBtn}</div>`;
+}
+
+function collectWhyCandidates(diagnosis, hops, enr, app) {
+  const out = [];
+  const appName = app.app;
+  const failingHop = diagnosis?.failing_hop;
+  const rootCause = diagnosis?.root_cause;
+
+  (diagnosis?.evidence || []).forEach((ev) => {
+    const ref = String(ev.ref || "");
+    const fact = String(ev.fact || "");
+    let tag = "diagnosis";
+    if (ref.startsWith("hop:")) tag = ref;
+    else if (ref.startsWith("pod:")) tag = "hop:pods";
+    else if (ref.startsWith("platform:")) tag = "platform:rollout";
+    out.push({ tag, text: fact, ref });
+  });
+
+  (hops || []).forEach((hop) => {
+    if (hop.status !== "fail" && hop.status !== "warn") return;
+    const detail = hopLineText(hop);
+    out.push({ tag: `hop:${hop.id}`, text: `${hop.id}=${hop.status}: ${detail}`, ref: `hop:${hop.id}` });
+    (hop.evidence || []).slice(0, 2).forEach((ev) => {
+      out.push({
+        tag: `hop:${hop.id}`,
+        text: `${ev.label}: ${ev.value}`,
+        ref: `hop:${hop.id}`,
+      });
+    });
+  });
+
+  if (failingHop) {
+    const fh = (hops || []).find((h) => h.id === failingHop);
+    if (fh) {
+      out.unshift({
+        tag: `hop:${failingHop}`,
+        text: `Failing hop ${failingHop}: ${hopLineText(fh)}`,
+        ref: `hop:${failingHop}`,
+      });
+    }
+  }
+
+  const filteredPlatform = filterPlatformForApp(
+    enr,
+    app,
+    diagnosis,
+    nsSummaryForApp(app, (window.__lastAppsReport || {}).namespace_platform)
+  );
+  filteredPlatform.forEach((g) => {
+    if (g.state === "ok" && g.items) {
+      g.items.forEach((it) => {
+        const d = it.detail ? ` (${it.detail})` : "";
+        out.push({
+          tag: `resource:${g.kind}`,
+          text: `${g.kind} ${it.name}${d}`,
+          ref: `resource:${g.kind}`,
+        });
+      });
+    }
+  });
+
+  const { app: appRes } = splitEnrResources(enr?.resources || []);
+  const cause = rootCause || "";
+  if (cause.includes("config") || cause === "secret_key_missing") {
+    appRes
+      .filter((g) => g.kind === "ConfigMap" || g.kind === "Secret")
+      .forEach((g) => {
+        (g.items || []).forEach((it) => {
+          if (isAppSpecificName(it.name, appName)) {
+            out.push({
+              tag: `resource:${g.kind}`,
+              text: `${g.kind} ${it.name}${it.detail ? " — " + it.detail : ""}`,
+              ref: `resource:${g.kind}`,
+            });
+          }
+        });
+      });
+  }
+
+  (enr?.events || [])
+    .filter((e) => e.type === "Warning")
+    .slice(0, 3)
+    .forEach((e) => {
+      out.push({ tag: "events", text: `${e.reason}: ${e.message}`, ref: "events" });
+    });
+
+  if (enr?.rollout?.detail) {
+    out.push({ tag: "platform:rollout", text: enr.rollout.detail, ref: "platform:rollout" });
+  }
+
+  return out;
+}
+
+function buildWhyBullets(diagnosis, hops, enr, app) {
+  const rootCause = diagnosis?.root_cause;
+  if (!rootCause || rootCause === "healthy") return [];
+  const priority = CAUSE_EVIDENCE_PRIORITY[rootCause] || ["diagnosis", "hop:pods", "hop:endpoints"];
+  const candidates = collectWhyCandidates(diagnosis, hops, enr, app);
+  const seen = new Set();
+  const bullets = [];
+
+  function add(item) {
+    const key = item.text;
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    bullets.push(item.text);
+  }
+
+  priority.forEach((tag) => {
+    candidates.filter((c) => c.tag === tag || (tag === "diagnosis" && c.tag === "diagnosis")).forEach(add);
+  });
+  candidates.forEach(add);
+
+  return bullets.slice(0, 3);
+}
+
+function renderVerdictStrip(diagnosis) {
+  if (!diagnosis || !diagnosis.root_cause || diagnosis.root_cause === "healthy") return "";
+  const statusCls = diagnosisStatusClass(diagnosis);
+  const cause = formatCause(diagnosis.root_cause);
   const conf =
     typeof diagnosis.confidence === "number"
       ? `${(diagnosis.confidence * 100).toFixed(0)}%`
       : "";
-  const hop = diagnosis.failing_hop
-    ? `<span class="diag-hop">hop ${escapeHtml(String(diagnosis.failing_hop))}</span>`
-    : "";
+  const hop = diagnosis.failing_hop ? `hop ${diagnosis.failing_hop}` : "";
+  const summary = diagnosisSummaryText(diagnosis);
 
-  let html = `<div class="card-diagnosis ${statusCls}">`;
-  html += `<div class="diag-verdict">`;
-  html += `<span class="diag-label">Root cause</span>`;
-  html += `<span class="diag-cause">${escapeHtml(cause)}</span>`;
-  if (conf) html += `<span class="diag-conf">${escapeHtml(conf)}</span>`;
-  if (hop) html += hop;
-  if (status) html += `<span class="diag-status">${escapeHtml(status)}</span>`;
+  let html = `<div class="card-section"><div class="card-section-label">Verdict</div>`;
+  html += `<div class="verdict-strip ${statusCls}">`;
+  html += `<div class="verdict-row">`;
+  html += `<span class="verdict-cause">${escapeHtml(cause)}</span>`;
+  if (conf) html += `<span class="verdict-meta">${escapeHtml(conf)}</span>`;
+  if (hop) html += `<span class="verdict-meta">${escapeHtml(hop)}</span>`;
+  if (diagnosis.status) html += `<span class="diag-status">${escapeHtml(String(diagnosis.status))}</span>`;
   if (diagnosis.llm_derived) html += `<span class="diag-llm-badge">AI assist</span>`;
   html += `</div>`;
+  if (summary) html += `<div class="verdict-summary">${escapeHtml(summary)}</div>`;
+  html += `</div></div>`;
+  return html;
+}
 
-  if (diagnosis.llm_derived && diagnosis.llm_summary) {
-    html += `<div class="diag-summary">${escapeHtml(String(diagnosis.llm_summary))}</div>`;
-  } else if (diagnosis.summary) {
-    html += `<div class="diag-summary">${escapeHtml(String(diagnosis.summary))}</div>`;
-  }
+function renderWhyStrip(bullets) {
+  if (!bullets || !bullets.length) return "";
+  const items = bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("");
+  return `<div class="card-section"><div class="card-section-label">Why</div><ul class="why-list">${items}</ul></div>`;
+}
 
-  const actions = diagnosis.operator_actions || [];
-  if (status === "complete" && actions.length) {
-    html += `<div class="diag-plan"><div class="diag-plan-title">Remediation plan</div>`;
-    actions.forEach((a) => {
-      const risk = escapeHtml(String(a.risk || "operator"));
-      html += `<div class="diag-action">`;
-      html += `<div class="diag-action-head"><span class="diag-action-name">${escapeHtml(String(a.action || ""))}</span><span class="risk-badge">${risk}</span></div>`;
-      if (a.command) {
-        html += `<div class="diag-cmd"><code>${escapeHtml(String(a.command))}</code><button class="copy" type="button" data-cmd="${escapeAttr(String(a.command))}">Copy</button></div>`;
-      }
-      if (a.reason) {
-        html += `<div class="diag-reason">${escapeHtml(String(a.reason))}</div>`;
-      }
-      html += `</div>`;
-    });
+function renderStartupTriage(triage) {
+  if (!triage) return "";
+  const findings = triage.findings || [];
+  if (!findings.length && !(triage.log_snippets || []).length && !triage.note) return "";
+  let html = `<div class="card-section"><div class="card-section-label">Startup triage</div><div class="triage-strip">`;
+  html += `<div class="triage-head"><span class="triage-title">Deterministic triage</span>`;
+  if (triage.top_reason) html += `<span class="triage-top">Top reason: ${escapeHtml(triage.top_reason)}</span>`;
+  html += `</div>`;
+  findings.slice(0, 3).forEach((f) => {
+    const conf = typeof f.confidence === "number" ? `${Math.round(f.confidence * 100)}%` : "";
+    html += `<div class="triage-finding">`;
+    html += `<div class="triage-finding-title">${escapeHtml(f.title)}${conf ? ` · ${conf}` : ""}</div>`;
+    if (f.summary) html += `<div class="triage-finding-summary">${escapeHtml(f.summary)}</div>`;
+    if (f.evidence && f.evidence.length) {
+      html += `<ul class="triage-evidence">` + f.evidence.slice(0, 2).map((ev) => `<li>${escapeHtml(ev)}</li>`).join("") + `</ul>`;
+    }
+    if (f.recommendation) {
+      html += `<div class="triage-reco"><strong>Do next:</strong> ${escapeHtml(f.recommendation)}</div>`;
+    }
     html += `</div>`;
-  } else {
-    html += `<div class="diag-cta">Needs deeper analysis — click Investigate for interactive troubleshooting.</div>`;
+  });
+  if (triage.log_snippets && triage.log_snippets.length) {
+    html += `<div class="triage-logs"><strong>Recent logs:</strong> ${escapeHtml(triage.log_snippets.slice(0, 2).join(" | "))}</div>`;
+  } else if (triage.note) {
+    html += `<div class="triage-logs">${escapeHtml(triage.note)}</div>`;
   }
+  html += `</div></div>`;
+  return html;
+}
 
+function renderRemediationPlan(plan) {
+  if (!plan || !plan.steps || !plan.steps.length) return "";
+  let html = `<div class="remediation-plan"><div class="remediation-plan-label">Troubleshooting plan · ${escapeHtml(plan.root_cause || "unknown")}</div>`;
+  if (plan.summary) {
+    html += `<div class="remediation-plan-summary">${escapeHtml(plan.summary)}</div>`;
+  }
+  plan.steps.forEach((s, i) => {
+    const kind = String(s.kind || "read");
+    const st = s.status && s.status !== "suggested" ? ` · ${s.status}` : "";
+    html += `<div class="remediation-step kind-${escapeAttr(kind)}">`;
+    html += `<div class="remediation-step-head"><span class="remediation-step-kind">${escapeHtml(kind)}</span>${i + 1}. ${escapeHtml(s.title || "")}${escapeHtml(st)}</div>`;
+    if (s.why) html += `<div class="remediation-step-why">${escapeHtml(s.why)}</div>`;
+    if (s.command) {
+      html += `<div class="diag-cmd"><code>${escapeHtml(s.command)}</code><button class="copy" type="button" data-cmd="${escapeAttr(s.command)}">Copy</button></div>`;
+    }
+    if (s.expected) html += `<div class="remediation-step-expected">Expect: ${escapeHtml(s.expected)}</div>`;
+    if (s.result) html += `<div class="remediation-step-result">Result: ${escapeHtml(s.result)}</div>`;
+    if (s.requires_approval) html += `<div class="remediation-step-why">Requires Approve (mutate)</div>`;
+    html += `</div>`;
+  });
   html += `</div>`;
   return html;
 }
 
-const ENR_ACCESS_LABEL = {
-  rbac_denied: "Access denied (RBAC)",
-  no_metrics: "Metrics unavailable",
-  unavailable: "Unavailable",
-  not_used: "Not used",
-};
-
-function enrAccessLabel(state) {
-  return ENR_ACCESS_LABEL[state] || String(state || "");
-}
-
-function capBarClass(pct) {
-  if (pct >= 90) return "crit";
-  if (pct >= 70) return "warn";
-  return "ok";
-}
-
-function renderCapRow(label, pct, usage, limit, state) {
-  if (state && state !== "ok") {
-    return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-na">${escapeHtml(enrAccessLabel(state))}</span></div>`;
+function renderAgenticDiag(diag) {
+  if (!diag || !diag.enabled) return "";
+  const status = diag.status || "queued";
+  const findings = diag.findings || [];
+  const steps = diag.steps || [];
+  const approval = diag.approval || null;
+  const plan = diag.remediation_plan || null;
+  const pendingMutate = approval && approval.status === "pending";
+  let statusTxt = status;
+  if (status === "running") statusTxt = "deep check running…";
+  if (status === "queued") statusTxt = "deep check queued";
+  if (status === "needs_approval") statusTxt = "awaiting human approval";
+  if (status === "complete" && plan) statusTxt = "troubleshooting plan ready";
+  else if (status === "complete") statusTxt = "deep check complete";
+  if (status === "timeout") statusTxt = "deep check timeout";
+  if (status === "error") statusTxt = "deep check error";
+  if (diag.mcp_calls_budget) {
+    statusTxt += ` · calls ${diag.mcp_calls_used || 0}/${diag.mcp_calls_budget}`;
   }
-  if (pct === null || pct === undefined) {
-    return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-na">no limit set</span></div>`;
+  if (diag.elapsed_sec != null) {
+    statusTxt += ` · ${diag.elapsed_sec}s`;
   }
-  const width = Math.min(Math.max(pct, 0), 100);
-  const val = usage && limit ? `${escapeHtml(usage)} / ${escapeHtml(limit)} · ${pct}%` : `${pct}%`;
-  return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-bar"><span class="cap-fill ${capBarClass(pct)}" style="width:${width}%"></span></span><span class="cap-val">${val}</span></div>`;
+  if (diag.current_step) {
+    statusTxt += ` · ${diag.current_step}`;
+  }
+  let html = `<div class="card-section"><div class="agentic-diag"><div class="agentic-diag-head"><span class="agentic-diag-title">Agent analysis</span><span class="agentic-diag-status">${escapeHtml(statusTxt)}</span></div>`;
+  if (plan) {
+    html += renderRemediationPlan(plan);
+  } else {
+    if (steps.length) {
+      html += `<ul class="agentic-diag-list">` + steps.slice(0, 8).map((s) => `<li>Step ${s.index}: ${escapeHtml(s.title)} — ${escapeHtml(s.detail)}</li>`).join("") + `</ul>`;
+    }
+    if (findings.length) {
+      html += `<ul class="agentic-diag-list">` + findings.slice(0, 3).map((f) => {
+        const sug = f.suggestion ? ` · next: ${escapeHtml(f.suggestion)}` : "";
+        return `<li>${escapeHtml(f.title || f.summary || "finding")}${sug}</li>`;
+      }).join("") + `</ul>`;
+    }
+  }
+  if ((status === "needs_approval" || (status === "complete" && plan)) && pendingMutate) {
+    html += `<div class="enr-pod-mini">Approve mutate only (${escapeHtml(approval.risk || "sensitive")}): <code>${escapeHtml(approval.command || "")}</code></div>`;
+    if (approval.reason) html += `<div class="enr-pod-mini">${escapeHtml(approval.reason)}</div>`;
+    if (approval.impact_hint) html += `<div class="enr-pod-mini">${escapeHtml(approval.impact_hint)}</div>`;
+    html += `<div class="approval-handoff-note">Read/verify/advisory steps do not need Approve. Approve is only for oc scale / oc delete pod. Cluster mutation runs only when DASHBOARD_AGENTIC_EXECUTE_APPROVED=true; otherwise copy and run manually.</div>`;
+    html += `<div class="app-card-footer" style="margin-top:8px">
+      <button type="button" class="agentic-approve-btn" data-job-id="${escapeAttr(diag.job_id || "")}" data-decision="approve">Approve mutate</button>
+      <button type="button" class="agentic-reject-btn" data-job-id="${escapeAttr(diag.job_id || "")}" data-decision="reject">Reject mutate</button>
+      <button type="button" class="agentic-copy-cmd-btn" data-cmd="${escapeAttr(approval.command || "")}">Copy command</button>
+    </div>`;
+  } else if (!plan && !findings.length && diag.error) {
+    html += `<div class="enr-pod-mini">${escapeHtml(diag.error)}</div>`;
+  } else if (!plan && !findings.length && status !== "complete") {
+    html += `<div class="enr-pod-mini">Waiting for background analysis.</div>`;
+  }
+  html += `</div></div>`;
+  return html;
 }
 
-const ENR_APP_KINDS = new Set(["ConfigMap", "Secret", "PVC", "HPA"]);
-const ENR_PLATFORM_KINDS = new Set([
-  "ResourceQuota", "LimitRange", "NetworkPolicy", "PDB", "Route", "SCC", "ServiceAccount",
-]);
-
-function splitEnrResources(groups) {
-  const app = [];
-  const platform = [];
-  (groups || []).forEach((g) => {
-    if (ENR_PLATFORM_KINDS.has(g.kind)) platform.push(g);
-    else app.push(g);
-  });
-  return { app, platform };
+function renderDiagAction(a) {
+  const risk = escapeHtml(String(a.risk || "operator"));
+  let html = `<div class="diag-action">`;
+  html += `<div class="diag-action-head"><span class="diag-action-name">${escapeHtml(String(a.action || ""))}</span><span class="risk-badge">${risk}</span></div>`;
+  if (a.command) {
+    html += `<div class="diag-cmd"><code>${escapeHtml(String(a.command))}</code><button class="copy" type="button" data-cmd="${escapeAttr(String(a.command))}">Copy</button></div>`;
+  }
+  if (a.reason) html += `<div class="diag-reason">${escapeHtml(String(a.reason))}</div>`;
+  html += `</div>`;
+  return html;
 }
 
-function renderResourceChips(groups) {
+function renderActionsStrip(diagnosis, appKey) {
+  if (!diagnosis || diagnosis.root_cause === "healthy") return "";
+  const status = String(diagnosis.status || "");
+  const actions = diagnosis.operator_actions || [];
+  if (status !== "complete" || !actions.length) {
+    if (diagnosis.root_cause && diagnosis.root_cause !== "healthy") {
+      return `<div class="card-section"><div class="card-section-label">Do next</div><div class="diag-cta">Needs deeper analysis — click Investigate for interactive troubleshooting.</div></div>`;
+    }
+    return "";
+  }
+  const showAll = expandedActionLists.has(appKey);
+  const visible = showAll ? actions : actions.slice(0, 2);
+  let html = `<div class="card-section actions-strip"><div class="card-section-label">Do next</div>`;
+  visible.forEach((a) => { html += renderDiagAction(a); });
+  if (actions.length > 2) {
+    const label = showAll ? "Show fewer actions ▴" : `Show all actions ▾ (${actions.length})`;
+    html += `<button type="button" class="actions-toggle" data-actions-expand="${escapeAttr(appKey)}">${label}</button>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderResourceChips(groups, opts) {
+  const options = opts || {};
+  const maxPerKind = options.maxPerKind != null ? options.maxPerKind : 999;
+  const expandPrefix = options.expandPrefix || "";
   if (!groups || !groups.length) return "";
   let html = `<div class="enr-chips">`;
   groups.forEach((g) => {
     if (g.state === "ok" && g.items && g.items.length) {
-      g.items.forEach((it) => {
+      const expandKey = expandPrefix ? `${expandPrefix}-${g.kind}` : "";
+      const showAll = expandKey && expandedChipGroups.has(expandKey);
+      const items = showAll ? g.items : g.items.slice(0, maxPerKind);
+      items.forEach((it) => {
         const d = it.detail ? ` <span class="enr-pod-mini">(${escapeHtml(it.detail)})</span>` : "";
-        html += `<span class="enr-chip"><span class="enr-chip-kind">${escapeHtml(g.kind)}</span>${escapeHtml(it.name)}${d}</span>`;
+        html += `<span class="enr-chip"><span class="enr-chip-kind">${escapeHtml(g.kind)}</span> ${escapeHtml(it.name)}${d}</span>`;
       });
+      if (g.items.length > maxPerKind && !showAll) {
+        html += `<span class="enr-chip chip-more" data-chip-expand="${escapeAttr(expandKey)}">+${g.items.length - maxPerKind} more</span>`;
+      }
     } else {
       const cls = g.state === "rbac_denied" ? "denied" : "na";
-      html += `<span class="enr-chip ${cls}"><span class="enr-chip-kind">${escapeHtml(g.kind)}</span>${escapeHtml(enrAccessLabel(g.state))}</span>`;
+      html += `<span class="enr-chip ${cls}"><span class="enr-chip-kind">${escapeHtml(g.kind)}</span> ${escapeHtml(enrAccessLabel(g.state))}</span>`;
     }
   });
   html += `</div>`;
   return html;
 }
 
-function enrAppSummary(enr) {
-  const parts = [];
-  if (enr.rollout && enr.rollout.detail) parts.push(enr.rollout.detail);
-  const n = (enr.pods || []).length;
-  if (n) parts.push(`${n} pod${n === 1 ? "" : "s"}`);
-  const am = enr.app_metrics;
-  if (am && am.mem_pct != null) parts.push(`Mem ${am.mem_pct}%`);
-  else if (am && am.cpu_pct != null) parts.push(`CPU ${am.cpu_pct}%`);
-  if ((enr.events || []).length) parts.push(`${enr.events.length} event(s)`);
-  return parts.join(" · ") || "—";
-}
-
-function enrPlatformHasIssue(enr) {
-  if (enr.nodes_state && enr.nodes_state !== "ok") return true;
-  if ((enr.nodes || []).some((n) => !n.ready || (n.issues && n.issues.length))) return true;
-  const { platform } = splitEnrResources(enr.resources);
-  return platform.some((g) => g.state === "rbac_denied" || (g.state === "ok" && g.items && g.items.length > 2));
-}
-
-function enrPlatformSummary(enr) {
-  const parts = [];
-  const { platform } = splitEnrResources(enr.resources);
-  platform.forEach((g) => {
-    if (g.state === "ok" && g.items && g.items.length) parts.push(`${g.kind} (${g.items.length})`);
-    else if (g.state === "rbac_denied") parts.push(`${g.kind}: RBAC`);
-    else if (g.state === "not_used") parts.push(`${g.kind}: N/A`);
+function renderWarningEvents(events, limit) {
+  const max = limit != null ? limit : 5;
+  const warnings = (events || []).filter((e) => e.type === "Warning").slice(0, max);
+  if (!warnings.length) return `<div class="enr-pod-mini">No warning events.</div>`;
+  let html = `<div class="enr-events">`;
+  warnings.forEach((e) => {
+    html += `<div class="enr-event warn"><span class="enr-event-reason">${escapeHtml(e.reason)}</span><span>${escapeHtml(e.message)}</span></div>`;
   });
-  if (enr.nodes_state && enr.nodes_state !== "ok") parts.push(`Nodes: ${enrAccessLabel(enr.nodes_state)}`);
-  else if ((enr.nodes || []).length) parts.push(`${enr.nodes.length} node(s)`);
-  return parts.slice(0, 4).join(" · ") || "—";
+  html += `</div>`;
+  return html;
 }
 
-function renderEnrCollapse(appKey, section, title, summary, bodyHtml, defaultOpen) {
-  const id = `${appKey}-${section}`;
-  const isOpen = collapsedEnrSections.has(id) ? false : (expandedEnrSections.has(id) || defaultOpen);
-  return `<div class="enr-collapse ${section}">
-    <div class="enr-collapse-head" data-enr-toggle="${escapeAttr(id)}">
-      <span class="enr-collapse-chevron">${isOpen ? "▾" : "▸"}</span>
-      <span class="enr-collapse-title">${escapeHtml(title)}</span>
-      <span class="enr-collapse-summary">${escapeHtml(summary)}</span>
-    </div>
-    <div class="enr-collapse-body" id="enr-body-${escapeAttr(id)}" style="display:${isOpen ? "" : "none"}">${bodyHtml}</div>
-  </div>`;
-}
-
-function renderAppEnrichmentBody(enr) {
+function renderAppEnrichmentBody(enr, appKey) {
+  const chipPrefix = appKey ? `app-${appKey}` : "app";
   let html = "";
   if (enr.rollout && enr.rollout.detail) {
     const label = (enr.rollout.kind ? enr.rollout.kind + " · " : "") + enr.rollout.detail;
@@ -962,7 +1786,7 @@ function renderAppEnrichmentBody(enr) {
   }
   const am = enr.app_metrics;
   if (am) {
-    html += `<div class="enr-section"><div class="enr-title">Capacity (used / allocated)</div>`;
+    html += `<div class="enr-section"><div class="enr-title">Pod capacity (usage vs container limit)</div>`;
     html += renderCapRow("CPU", am.cpu_pct, am.cpu_usage, am.cpu_limit, am.metrics_state);
     html += renderCapRow("Mem", am.mem_pct, am.mem_usage, am.mem_limit, am.metrics_state);
     html += `</div>`;
@@ -997,24 +1821,134 @@ function renderAppEnrichmentBody(enr) {
   }
   const { app: appRes } = splitEnrResources(enr.resources);
   if (appRes.length) {
-    html += `<div class="enr-section"><div class="enr-title">App resources</div>${renderResourceChips(appRes)}</div>`;
+    html += `<div class="enr-section"><div class="enr-title">App resources</div>${renderResourceChips(appRes, { maxPerKind: 3, expandPrefix: chipPrefix })}</div>`;
   }
-  if (enr.events && enr.events.length) {
-    html += `<div class="enr-section"><div class="enr-title">Recent events</div><div class="enr-events">`;
-    enr.events.forEach((e) => {
-      const wc = e.type === "Warning" ? "warn" : "";
-      html += `<div class="enr-event ${wc}"><span class="enr-event-reason">${escapeHtml(e.reason)}</span><span>${escapeHtml(e.message)}</span></div>`;
-    });
-    html += `</div></div>`;
-  }
-  return html || `<div class="enr-pod-mini">No app metrics for this scan.</div>`;
+  return html || `<div class="enr-pod-mini">No runtime metrics for this scan.</div>`;
 }
 
-function renderPlatformEnrichmentBody(enr) {
+function renderAppQuotaShare(share) {
+  if (!share) return "";
+  const title = share.quota_name
+    ? `This app’s share of project quota (${escapeHtml(share.quota_name)})`
+    : "This app’s share of project quota";
+  let html = `<div class="enr-section"><div class="enr-title">${title}</div>`;
+  if (share.state && share.state !== "ok") {
+    html += `<div class="enr-pod-mini">${escapeHtml(enrAccessLabel(share.state))}${share.note ? " — " + escapeHtml(share.note) : ""}</div></div>`;
+    return html;
+  }
+  html += `<div class="enr-pod-mini" style="margin-bottom:6px">CPU/memory <b>requests</b> for this app’s pods vs the namespace deploy pool (not the full project quota list).</div>`;
+  html += renderCapRow("CPU requests", share.cpu_pct, share.cpu_request, share.cpu_quota, null, true);
+  html += renderCapRow("Memory requests", share.mem_pct, share.mem_request, share.mem_quota, null, true);
+  if (share.cpu_pct == null && share.mem_pct == null && !share.cpu_quota && !share.mem_quota) {
+    html += `<div class="enr-pod-mini">No CPU/memory request limits on the deploy quota.</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function postureModeLabel(mode) {
+  if (mode === "open") return "open (no selecting NetworkPolicy)";
+  if (mode === "restricted") return "restricted (allow-list in effect)";
+  if (mode === "isolated") return "isolated (deny-all / no allow rules)";
+  return mode || "unknown";
+}
+
+function renderTrafficPosture(posture, app) {
+  if (!posture) return "";
+  let html = `<div class="enr-section"><div class="enr-title">Traffic posture</div>`;
+  if (posture.state && posture.state !== "ok") {
+    html += `<div class="enr-pod-mini">${escapeHtml(enrAccessLabel(posture.state))}${posture.note ? " — " + escapeHtml(posture.note) : ""}</div></div>`;
+    return html;
+  }
+  html += `<div class="ns-lr-row"><span class="ns-lr-key">Ingress</span><span class="ns-lr-val">${escapeHtml(postureModeLabel(posture.ingress_mode))}</span></div>`;
+  html += `<div class="ns-lr-row"><span class="ns-lr-key">Egress</span><span class="ns-lr-val">${escapeHtml(postureModeLabel(posture.egress_mode))}</span></div>`;
+  if (posture.namespace_wide_count > 0) {
+    html += `<div class="enr-pod-mini" style="margin-top:6px"><b>Namespace-wide</b> (empty podSelector → all pods): ${escapeHtml(posture.namespace_wide_summary || (posture.namespace_wide_count + " policy(ies)"))}</div>`;
+  } else {
+    html += `<div class="enr-pod-mini" style="margin-top:6px">No namespace-wide NetworkPolicies selecting these pods.</div>`;
+  }
+  const appPols = posture.app_policies || [];
+  if (appPols.length) {
+    html += `<div class="enr-pod-mini" style="margin-top:8px"><b>App-scoped policies</b></div>`;
+    appPols.forEach((p) => {
+      const dirs = [];
+      if (p.affects_ingress) dirs.push(p.isolating_ingress ? "ingress deny-all" : "ingress");
+      if (p.affects_egress) dirs.push(p.isolating_egress ? "egress deny-all" : "egress");
+      const hint = p.rule_hint ? ` — ${p.rule_hint}` : "";
+      html += `<div class="ns-lr-row"><span class="ns-lr-key">${escapeHtml(p.name)}</span><span class="ns-lr-val">${escapeHtml(dirs.join(", ") || "—")}${escapeHtml(hint)}</span></div>`;
+    });
+  } else {
+    html += `<div class="enr-pod-mini" style="margin-top:6px">No app-scoped NetworkPolicies (labeled podSelector) for this workload.</div>`;
+  }
+  let warn = posture.warning || "";
+  const hops = (app && app.hops) || [];
+  const trafficFail = hops.some(
+    (h) => (h.id === "traffic" || h.id === "endpoints") && (h.status === "fail" || h.status === "warn")
+  );
+  if ((posture.isolating || posture.ingress_mode === "isolated" || posture.ingress_mode === "restricted") && trafficFail) {
+    warn = (warn ? warn + " " : "") +
+      "Traffic/endpoints hop is failing — NetworkPolicy may be blocking clients to this app.";
+  }
+  if (warn) {
+    html += `<div class="app-insight" style="margin-top:8px">${escapeHtml(warn)}</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderPlatformSignalRows(groups) {
+  if (!groups || !groups.length) return "";
+  let html = `<div class="enr-section"><div class="enr-title">Workload platform</div>`;
+  groups.forEach((g) => {
+    if (g.state !== "ok" || !g.items || !g.items.length) {
+      if (g.state && g.state !== "ok" && g.state !== "not_used") {
+        html += `<div class="ns-lr-row"><span class="ns-lr-key">${escapeHtml(g.kind)}</span><span class="ns-lr-val">${escapeHtml(enrAccessLabel(g.state))}</span></div>`;
+      }
+      return;
+    }
+    g.items.forEach((it) => {
+      const detail = it.detail ? ` · ${it.detail}` : "";
+      html += `<div class="ns-lr-row"><span class="ns-lr-key">${escapeHtml(g.kind)}</span><span class="ns-lr-val">${escapeHtml(it.name)}${escapeHtml(detail)}</span></div>`;
+    });
+  });
+  html += `</div>`;
+  return html;
+}
+
+function renderPlatformEnrichmentBody(enr, app, diagnosis, appKey) {
+  const showAll = expandedPlatformAll.has(appKey);
+  const platform = showAll
+    ? filterPlatformGroupsAll(enr).filter((g) => g.state !== "not_used")
+    : filterPlatformForApp(
+        enr,
+        app,
+        diagnosis,
+        nsSummaryForApp(app, (window.__lastAppsReport || {}).namespace_platform)
+      );
+  // Quotas → quota_share; NetworkPolicies → traffic_posture (not chip dumps)
+  const lrGroups = platform.filter((g) => g.kind === "LimitRange");
+  const signalGroups = platform.filter(
+    (g) =>
+      g.kind !== "ResourceQuota" &&
+      g.kind !== "LimitRange" &&
+      g.kind !== "NetworkPolicy" &&
+      g.kind !== "SchedulingCapacity"
+  );
   let html = "";
-  const { platform } = splitEnrResources(enr.resources);
-  if (platform.length) {
-    html += `<div class="enr-section"><div class="enr-title">Platform resources</div>${renderResourceChips(platform)}</div>`;
+  html += renderAppQuotaShare(enr.quota_share);
+  html += renderTrafficPosture(enr.traffic_posture, app);
+  if (lrGroups.length) {
+    lrGroups.forEach((g) => {
+      html += renderNamespaceLimitRanges(g);
+    });
+  }
+  if (signalGroups.length) {
+    html += renderPlatformSignalRows(signalGroups);
+  }
+  if (!showAll) {
+    html += `<button type="button" class="platform-show-all" data-platform-all="${escapeAttr(appKey)}">Show more platform context ▾</button>`;
+  } else {
+    html += `<div class="enr-pod-mini">Full project quotas live in the namespace panel. NetworkPolicies are summarized above by ingress/egress posture (not listed as raw inventory).</div>`;
   }
   if ((enr.nodes && enr.nodes.length) || (enr.nodes_state && enr.nodes_state !== "ok")) {
     html += `<div class="enr-section"><div class="enr-title">Nodes</div><div class="enr-chips">`;
@@ -1022,7 +1956,7 @@ function renderPlatformEnrichmentBody(enr) {
       const cls = enr.nodes_state === "rbac_denied" ? "denied" : "na";
       html += `<span class="enr-chip ${cls}">${escapeHtml(enrAccessLabel(enr.nodes_state))}</span>`;
     } else {
-      (enr.nodes || []).forEach((n) => {
+      (enr.nodes || []).slice(0, 3).forEach((n) => {
         const healthy = n.ready && (!n.issues || !n.issues.length);
         const issues = n.issues && n.issues.length ? " · " + n.issues.join(", ") : "";
         html += `<span class="enr-chip ${healthy ? "" : "denied"}">${escapeHtml(n.name)}${escapeHtml(issues)}</span>`;
@@ -1038,72 +1972,347 @@ function renderPlatformEnrichmentBody(enr) {
   return html || `<div class="enr-pod-mini">No platform context for this scan.</div>`;
 }
 
-function renderCardEnrichment(enr, appKey, overallStatus) {
+function renderDetailsDrawer(enr, appKey, app, diagnosis, overallStatus) {
   if (!enr) return "";
-  const appOpen = overallStatus === "fail" || overallStatus === "warn";
-  const platOpen = enrPlatformHasIssue(enr);
-  let html = `<div class="card-enrichment">`;
-  html += renderEnrCollapse(appKey, "app", "App metrics", enrAppSummary(enr), renderAppEnrichmentBody(enr), appOpen);
-  html += renderEnrCollapse(appKey, "platform", "Platform context", enrPlatformSummary(enr), renderPlatformEnrichmentBody(enr), platOpen);
+  const drawerId = `details-${appKey}`;
+  const isOpen = expandedDetailsDrawers.has(drawerId);
+  const tab = activeDetailsTab.get(appKey) || "runtime";
+  const runtimeBody = renderAppEnrichmentBody(enr, appKey);
+  const envBody = renderPlatformEnrichmentBody(enr, app, diagnosis, appKey);
+  const eventsBody = renderWarningEvents(enr.events, 5);
+
+  return `<div class="details-drawer">
+    <div class="details-drawer-head" data-details-toggle="${escapeAttr(drawerId)}" data-app-key="${escapeAttr(appKey)}">
+      <span class="details-drawer-chevron">${isOpen ? "▾" : "▸"}</span>
+      <span class="details-drawer-title">Details</span>
+    </div>
+    <div class="details-drawer-body" id="details-body-${escapeAttr(drawerId)}" style="display:${isOpen ? "" : "none"}">
+      <div class="details-tabs">
+        <button type="button" class="details-tab${tab === "runtime" ? " active" : ""}" data-details-tab="${escapeAttr(appKey)}" data-tab="runtime">Runtime</button>
+        <button type="button" class="details-tab${tab === "environment" ? " active" : ""}" data-details-tab="${escapeAttr(appKey)}" data-tab="environment">Environment</button>
+        <button type="button" class="details-tab${tab === "events" ? " active" : ""}" data-details-tab="${escapeAttr(appKey)}" data-tab="events">Events</button>
+      </div>
+      <div class="details-panel${tab === "runtime" ? " active" : ""}" data-details-panel="${escapeAttr(appKey)}" data-tab="runtime">${runtimeBody}</div>
+      <div class="details-panel${tab === "environment" ? " active" : ""}" data-details-panel="${escapeAttr(appKey)}" data-tab="environment">${envBody}</div>
+      <div class="details-panel${tab === "events" ? " active" : ""}" data-details-panel="${escapeAttr(appKey)}" data-tab="events">${eventsBody}</div>
+    </div>
+  </div>`;
+}
+
+function compactMetricsLine(enr) {
+  if (!enr?.app_metrics) return "";
+  const am = enr.app_metrics;
+  const parts = [];
+  if (am.cpu_pct != null) parts.push(`CPU ${am.cpu_pct}%`);
+  if (am.mem_pct != null) parts.push(`Mem ${am.mem_pct}%`);
+  if (enr.rollout?.detail) parts.push(enr.rollout.detail);
+  return parts.join(" · ");
+}
+
+function renderHealthyCompactBody(app, appKey) {
+  const metrics = compactMetricsLine(app.enrichment);
+  let html = "";
+  if (metrics) html += `<div class="card-compact-metrics">${escapeHtml(metrics)}</div>`;
+  if (app.change_context) {
+    const change = renderChangeContext(app.change_context);
+    if (change) html += `<div class="app-change" style="margin-top:8px">${escapeHtml(change)}</div>`;
+  }
+  html += renderHopSummary(app.hops || [], appKey);
+  html += renderDetailsDrawer(app.enrichment, appKey, app, app.diagnosis, app.overall_status);
+  return html;
+}
+
+function renderFailingCardBody(app, appKey) {
+  const diagnosis = app.diagnosis;
+  const whyBullets = buildWhyBullets(diagnosis, app.hops, app.enrichment, app);
+  let html = "";
+  if (app.change_context) {
+    const change = renderChangeContext(app.change_context);
+    if (change) html += `<div class="app-change">${escapeHtml(change)}</div>`;
+  }
+  if (showInsightForApp(app)) {
+    html += `<div class="app-insight">${escapeHtml(app.insight)}</div>`;
+  }
+  html += renderVerdictStrip(diagnosis);
+  html += renderHopSummary(app.hops || [], appKey);
+  html += renderAgenticDiag(app.agentic_diag);
+  html += renderStartupTriage(app.enrichment && app.enrichment.startup_triage);
+  html += renderWhyStrip(whyBullets);
+  html += renderActionsStrip(diagnosis, appKey);
+  html += renderDetailsDrawer(app.enrichment, appKey, app, diagnosis, app.overall_status);
+  return html;
+}
+
+const ENR_ACCESS_LABEL = {
+  rbac_denied: "Access denied (RBAC)",
+  no_metrics: "Metrics unavailable",
+  unavailable: "Unavailable",
+  not_used: "Not used",
+};
+
+function enrAccessLabel(state) {
+  return ENR_ACCESS_LABEL[state] || String(state || "");
+}
+
+function capBarClass(pct) {
+  if (pct >= 90) return "crit";
+  if (pct >= 70) return "warn";
+  return "ok";
+}
+
+function renderHeadroomRow(label, headroomPct, requested, allocatable) {
+  if (headroomPct === null || headroomPct === undefined) {
+    return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-na">n/a</span></div>`;
+  }
+  const width = Math.min(Math.max(headroomPct, 0), 100);
+  let val = `${headroomPct}% free`;
+  if (requested != null && allocatable != null) {
+    val = `${escapeHtml(String(requested))} / ${escapeHtml(String(allocatable))} · ${headroomPct}% free`;
+  }
+  return `<div class="cap-row"><span class="cap-label">${label}</span><span class="cap-bar"><span class="cap-fill ${capBarClass(100 - headroomPct)}" style="width:${width}%"></span></span><span class="cap-val">${val}</span></div>`;
+}
+
+function formatCores(v) {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return n >= 10 ? `${Math.round(n)}` : `${n.toFixed(2).replace(/\.?0+$/, "")}`;
+}
+
+function formatBytesShort(b) {
+  if (b === null || b === undefined) return null;
+  const n = Number(b);
+  if (Number.isNaN(n)) return String(b);
+  const gi = n / (1024 ** 3);
+  if (gi >= 1) return `${gi >= 10 ? gi.toFixed(0) : gi.toFixed(1)}Gi`;
+  const mi = n / (1024 ** 2);
+  return `${Math.round(mi)}Mi`;
+}
+
+function renderNamespaceCapacity(cap) {
+  if (!cap) return "";
+  if (cap.state && cap.state !== "ok") {
+    return `<div class="enr-section"><div class="enr-title">Cluster node capacity</div><div class="enr-pod-mini">Can't read cluster node capacity (need get nodes). Project quotas below show this namespace's shared pool.</div></div>`;
+  }
+  let html = `<div class="enr-section"><div class="enr-title">Cluster node capacity</div>`;
+  html += renderHeadroomRow(
+    "CPU",
+    cap.cpu_headroom_pct,
+    formatCores(cap.requested_cpu_cores),
+    formatCores(cap.allocatable_cpu_cores)
+  );
+  html += renderHeadroomRow(
+    "Mem",
+    cap.mem_headroom_pct,
+    formatBytesShort(cap.requested_mem_bytes),
+    formatBytesShort(cap.allocatable_mem_bytes)
+  );
+  const meta = [`${cap.node_count || 0} node(s)`];
+  if (cap.unschedulable_pods > 0) {
+    meta.push(`${cap.unschedulable_pods} pod(s) Pending — namespace may be out of room`);
+  }
+  html += `<div class="enr-pod-mini">${escapeHtml(meta.join(" · "))}</div></div>`;
+  return html;
+}
+
+function renderQuotaMetricRow(m) {
+  const label = m.label || m.key || "?";
+  const used = m.used != null ? m.used : "—";
+  const hard = m.hard != null ? m.hard : "?";
+  if (m.pct === null || m.pct === undefined) {
+    return `<div class="cap-row"><span class="cap-label wide">${escapeHtml(label)}</span><span class="cap-na">${escapeHtml(String(used))} / ${escapeHtml(String(hard))}</span></div>`;
+  }
+  return renderCapRow(label, m.pct, String(used), String(hard), null, true);
+}
+
+function renderCapRow(label, pct, usage, limit, state, wideLabel) {
+  const labelCls = wideLabel ? "cap-label wide" : "cap-label";
+  const labelHtml = escapeHtml(String(label));
+  if (state && state !== "ok") {
+    return `<div class="cap-row"><span class="${labelCls}">${labelHtml}</span><span class="cap-na">${escapeHtml(enrAccessLabel(state))}</span></div>`;
+  }
+  if (pct === null || pct === undefined) {
+    return `<div class="cap-row"><span class="${labelCls}">${labelHtml}</span><span class="cap-na">no limit set</span></div>`;
+  }
+  const width = Math.min(Math.max(pct, 0), 100);
+  const val = usage && limit ? `${escapeHtml(usage)} / ${escapeHtml(limit)} · ${pct}%` : `${pct}%`;
+  return `<div class="cap-row"><span class="${labelCls}">${labelHtml}</span><span class="cap-bar"><span class="cap-fill ${capBarClass(pct)}" style="width:${width}%"></span></span><span class="cap-val">${val}</span></div>`;
+}
+
+function quotaBarClass(pct) {
+  if (pct >= 95) return "hot";
+  if (pct >= 75) return "warn";
+  return "";
+}
+
+function quotaCardClass(metrics) {
+  const maxPct = Math.max(...(metrics || []).map((m) => Number(m.pct || 0)));
+  if (maxPct >= 95) return "hot";
+  if (maxPct >= 75) return "warn-hot";
+  return "";
+}
+
+function renderQuotaMetricCard(it) {
+  const metrics = it.metrics || [];
+  const cardCls = quotaCardClass(metrics);
+  let html = `<div class="quota-metric-card ${cardCls}"><div class="q-name">${escapeHtml(it.name)}</div>`;
+  if (metrics.length) {
+    metrics.forEach((m) => {
+      const pct = m.pct !== null && m.pct !== undefined ? Math.round(Number(m.pct)) : null;
+      const barCls = pct !== null ? quotaBarClass(pct) : "";
+      const badgeCls = barCls;
+      const label = m.label || m.key || "?";
+      const used = m.used != null ? m.used : "—";
+      const hard = m.hard != null ? m.hard : "?";
+      html += `<div class="quota-metric-row">
+        <div class="quota-metric-head">
+          <span class="q-label">${escapeHtml(label)}</span>
+          ${pct !== null
+            ? `<span class="quota-pct-badge ${badgeCls}">${pct}%${pct >= 95 ? " ⚠" : ""}</span>`
+            : `<span class="quota-pct-badge">${escapeHtml(String(used))} / ${escapeHtml(String(hard))}</span>`
+          }
+        </div>
+        ${pct !== null ? `<div class="quota-bar"><span class="quota-bar-fill ${barCls}" style="width:${Math.min(pct, 100)}%"></span></div>` : ""}
+        <div class="quota-metric-val">${escapeHtml(String(used))} / ${escapeHtml(String(hard))}</div>
+      </div>`;
+    });
+  } else if (it.detail) {
+    html += `<div class="quota-metric-val">${escapeHtml(it.detail)}</div>`;
+  } else {
+    html += `<div class="quota-metric-val">No hard limits reported</div>`;
+  }
   html += `</div>`;
   return html;
 }
 
-function renderAppFlows(apps) {
-  if (!apps || !apps.length) {
-    $("appGrid").innerHTML = '<div class="hint">No applications match the current filter.</div>';
-    return;
+function renderNamespaceQuotas(group) {
+  if (!group) return "";
+  let html = `<div class="enr-section"><div class="enr-title">Project quotas</div>`;
+  if (group.state === "ok" && group.items && group.items.length) {
+    html += `<div class="quota-card-grid">`;
+    group.items.forEach((it) => { html += renderQuotaMetricCard(it); });
+    html += `</div>`;
+  } else if (group.state && group.state !== "ok") {
+    html += `<div class="enr-pod-mini">${escapeHtml(enrAccessLabel(group.state))}</div>`;
+  } else {
+    html += `<div class="enr-pod-mini">None configured</div>`;
   }
-  $("appGrid").innerHTML = apps.map((app, appIdx) => {
-    const clickable = app.investigate_prompt && app.overall_status !== "pass";
-    const appKey = `${app.namespace}-${app.app}`.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const tree = (app.hops || []).map((hop, idx) => {
-      const isLast = idx === app.hops.length - 1;
-      const glyph = isLast ? "└─" : "├─";
-      const cls = hop.status === "n/a" ? "n_a" : hop.status;
-      const mark = hop.status === "pass" ? "✓" : hop.status === "fail" ? "✗" : hop.status === "warn" ? "⚠" : "—";
-      const lineText = hopLineText(hop);
-      const expandable = hop.status === "fail" || hop.status === "warn";
-      const hasDetail = expandable && ((hop.evidence && hop.evidence.length) || (hop.commands && hop.commands.length));
-      const expandCls = hasDetail ? " expandable" : "";
-      const toggleId = hopToggleId(appKey, idx);
-      const isExpanded = expandedHops.has(toggleId);
-      const evidenceHtml = hasDetail ? renderHopEvidence(hop, appKey, idx) : "";
-      return `<div class="flow-line ${cls}${expandCls}" data-hop-toggle="${toggleId}">
-        <span class="glyph">${glyph}</span>
-        <span class="hop-detail">${escapeHtml(lineText)}${hasDetail ? (isExpanded ? " ▴" : " ▾") : ""}</span>
-        <span class="hop-status">${mark}</span>
-      </div>${evidenceHtml ? `<div class="hop-evidence-wrap" id="hop-wrap-${toggleId}" style="display:${isExpanded ? "" : "none"}">${evidenceHtml}</div>` : ""}`;
-    }).join("");
-    const host = app.route_host ? `<div class="ns">${escapeHtml(app.route_host)}</div>` : "";
-    const change = app.change_context ? renderChangeContext(app.change_context) : "";
-    const changeHtml = change
-      ? `<div class="app-change">${escapeHtml(change)}</div>`
-      : "";
-    const degraded = app.http_degraded
-      ? '<span class="http-degraded-badge">HTTP degraded</span>'
-      : "";
-    return `<div class="app-card ${app.overall_status}${clickable ? " clickable" : ""}"
-      data-prompt="${clickable ? escapeAttr(app.investigate_prompt) : ""}"
-      data-seed-idx="${clickable ? appIdx : ""}">
-      <div class="app-card-header">
-        <div>
-          <h3>App: ${escapeHtml(app.app)}</h3>
-          ${host}
-          <div class="ns">${escapeHtml(app.namespace)}${app.workload_kind ? " · " + escapeHtml(app.workload_kind) : ""}</div>
-        </div>
-        <span class="status-pill ${app.overall_status}">${statusLabel(app.overall_status)}${degraded}</span>
-      </div>
-      ${changeHtml}
-      ${app.insight ? `<div class="app-insight">${escapeHtml(app.insight)}</div>` : ""}
-      <div class="flow-tree">${tree}</div>
-      ${renderCardDiagnosis(app.diagnosis)}
-      ${renderCardEnrichment(app.enrichment, appKey, app.overall_status)}
-      ${clickable ? `<div class="app-card-footer"><button class="app-investigate-btn" type="button">🔍 Investigate</button></div>` : ""}
-    </div>`;
-  }).join("");
+  html += `</div>`;
+  return html;
+}
 
-  document.querySelectorAll(".flow-line.expandable").forEach((line) => {
+function formatCpuMemPair(cpu, mem) {
+  const parts = [];
+  if (cpu) parts.push(`${cpu} CPU`);
+  if (mem) parts.push(`${mem} memory`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+function renderLimitDefaultRows(d) {
+  let html = "";
+  const req = formatCpuMemPair(d.request_cpu, d.request_memory);
+  const lim = formatCpuMemPair(d.limit_cpu, d.limit_memory);
+  const minv = formatCpuMemPair(d.min_cpu, d.min_memory);
+  const maxv = formatCpuMemPair(d.max_cpu, d.max_memory);
+  if (req) html += `<div class="ns-lr-row"><span class="ns-lr-key">Request default</span><span class="ns-lr-val">${escapeHtml(req)}</span></div>`;
+  if (lim) html += `<div class="ns-lr-row"><span class="ns-lr-key">Limit default</span><span class="ns-lr-val">${escapeHtml(lim)}</span></div>`;
+  if (minv) html += `<div class="ns-lr-row"><span class="ns-lr-key">Min</span><span class="ns-lr-val">${escapeHtml(minv)}</span></div>`;
+  if (maxv) html += `<div class="ns-lr-row"><span class="ns-lr-key">Max</span><span class="ns-lr-val">${escapeHtml(maxv)}</span></div>`;
+  if (!req && !lim && !minv && !maxv) {
+    html += `<div class="enr-pod-mini">${escapeHtml(d.type || "Container")} · no defaults</div>`;
+  }
+  return html;
+}
+
+function renderNamespaceLimitRanges(group) {
+  if (!group) return "";
+  let html = `<div class="enr-section"><div class="enr-title">Container defaults</div>`;
+  if (group.state === "ok" && group.items && group.items.length) {
+    group.items.forEach((it) => {
+      const defs = it.limit_defaults || [];
+      html += `<div class="ns-lr-block"><div class="ns-lr-name">${escapeHtml(it.name)}</div>`;
+      if (defs.length) {
+        defs.forEach((d) => {
+          if (defs.length > 1 || (d.type && d.type !== "Container")) {
+            html += `<div class="enr-pod-mini" style="margin:4px 0 2px">${escapeHtml(d.type)}</div>`;
+          }
+          html += renderLimitDefaultRows(d);
+        });
+      } else if (it.detail) {
+        html += `<div class="enr-pod-mini">${escapeHtml(it.detail)}</div>`;
+      } else {
+        html += `<div class="enr-pod-mini">No defaults configured</div>`;
+      }
+      html += `</div>`;
+    });
+  } else if (group.state && group.state !== "ok") {
+    html += `<div class="enr-pod-mini">${escapeHtml(enrAccessLabel(group.state))}</div>`;
+  } else {
+    html += `<div class="enr-pod-mini">None configured</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+const ENR_APP_KINDS = new Set(["ConfigMap", "Secret", "PVC", "HPA"]);
+const ENR_PLATFORM_KINDS = new Set([
+  "ResourceQuota", "LimitRange", "NetworkPolicy", "PDB", "Route", "SCC", "ServiceAccount",
+  "SchedulingCapacity",
+]);
+
+function splitEnrResources(groups) {
+  const app = [];
+  const platform = [];
+  (groups || []).forEach((g) => {
+    if (ENR_PLATFORM_KINDS.has(g.kind)) platform.push(g);
+    else app.push(g);
+  });
+  return { app, platform };
+}
+
+function setAppListLayout(view) {
+  const cards = view !== "compact";
+  const grid = $("appGrid");
+  const wrap = $("appCompactWrap");
+  if (grid) grid.style.display = cards ? "" : "none";
+  if (wrap) wrap.style.display = cards ? "none" : "";
+}
+
+function closeInvestigationDrawer() {
+  stopDrawerPoll();
+  window.__investigationDrawer = null;
+  const drawer = $("investigationDrawer");
+  const backdrop = $("investigationBackdrop");
+  if (drawer) drawer.hidden = true;
+  if (backdrop) backdrop.hidden = true;
+}
+
+let drawerPollTimer = null;
+
+function stopDrawerPoll() {
+  if (drawerPollTimer) {
+    clearTimeout(drawerPollTimer);
+    drawerPollTimer = null;
+  }
+}
+
+function scheduleDrawerPoll() {
+  stopDrawerPoll();
+  const ctx = window.__investigationDrawer;
+  if (!ctx || !ctx.appName) return;
+  const st = ((ctx.app || {}).agentic_diag || {}).status;
+  if (!["queued", "running", "needs_approval"].includes(st)) return;
+  drawerPollTimer = setTimeout(() => {
+    if (!window.__investigationDrawer) return;
+    openInvestigationDrawer(ctx.appName, ctx.namespace, { quiet: true });
+  }, 1500);
+}
+
+/** Wire hop/details/actions controls inside a root (card grid or investigation drawer). */
+function wireAppInteractiveRoot(root, { onRerender } = {}) {
+  if (!root) return;
+
+  root.querySelectorAll(".flow-line.expandable").forEach((line) => {
     line.addEventListener("click", (e) => {
       e.stopPropagation();
       const id = line.dataset.hopToggle;
@@ -1111,11 +2320,8 @@ function renderAppFlows(apps) {
       if (!wrap) return;
       const opening = wrap.style.display === "none";
       wrap.style.display = opening ? "" : "none";
-      if (opening) {
-        expandedHops.add(id);
-      } else {
-        expandedHops.delete(id);
-      }
+      if (opening) expandedHops.add(id);
+      else expandedHops.delete(id);
       const detail = line.querySelector(".hop-detail");
       if (detail) {
         detail.textContent = detail.textContent.replace(/ [▾▴]$/, "") + (opening ? " ▴" : " ▾");
@@ -1123,30 +2329,79 @@ function renderAppFlows(apps) {
     });
   });
 
-  document.querySelectorAll(".enr-collapse-head").forEach((head) => {
+  root.querySelectorAll(".hop-path-toggle").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const key = btn.dataset.hopPath;
+      if (expandedHopPaths.has(key)) expandedHopPaths.delete(key);
+      else expandedHopPaths.add(key);
+      if (typeof onRerender === "function") onRerender();
+    });
+  });
+
+  root.querySelectorAll(".actions-toggle").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const key = btn.dataset.actionsExpand;
+      if (expandedActionLists.has(key)) expandedActionLists.delete(key);
+      else expandedActionLists.add(key);
+      if (typeof onRerender === "function") onRerender();
+    });
+  });
+
+  root.querySelectorAll(".details-drawer-head").forEach((head) => {
     head.addEventListener("click", (e) => {
       e.stopPropagation();
-      const id = head.dataset.enrToggle;
-      const body = document.getElementById("enr-body-" + id);
-      if (!body) return;
-      const opening = body.style.display === "none";
-      body.style.display = opening ? "" : "none";
-      if (opening) {
-        expandedEnrSections.add(id);
-        collapsedEnrSections.delete(id);
-      } else {
-        expandedEnrSections.delete(id);
-        collapsedEnrSections.add(id);
-      }
-      const chev = head.querySelector(".enr-collapse-chevron");
+      const id = head.dataset.detailsToggle;
+      const panel = document.getElementById("details-body-" + id);
+      if (!panel) return;
+      const opening = panel.style.display === "none";
+      panel.style.display = opening ? "" : "none";
+      if (opening) expandedDetailsDrawers.add(id);
+      else expandedDetailsDrawers.delete(id);
+      const chev = head.querySelector(".details-drawer-chevron");
       if (chev) chev.textContent = opening ? "▾" : "▸";
     });
   });
 
-  document.querySelectorAll(".hop-cmd button.copy, .diag-cmd button.copy").forEach((btn) => {
+  root.querySelectorAll(".details-tab").forEach((tabBtn) => {
+    tabBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const appKey = tabBtn.dataset.detailsTab;
+      const tab = tabBtn.dataset.tab;
+      activeDetailsTab.set(appKey, tab);
+      const drawerBody = tabBtn.closest(".details-drawer-body");
+      if (!drawerBody) return;
+      drawerBody.querySelectorAll(".details-tab").forEach((t) => {
+        t.classList.toggle("active", t.dataset.tab === tab);
+      });
+      drawerBody.querySelectorAll(".details-panel").forEach((p) => {
+        p.classList.toggle("active", p.dataset.tab === tab);
+      });
+    });
+  });
+
+  root.querySelectorAll(".platform-show-all").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      const cmd = btn.dataset.cmd;
+      const key = btn.dataset.platformAll;
+      expandedPlatformAll.add(key);
+      if (typeof onRerender === "function") onRerender();
+    });
+  });
+
+  root.querySelectorAll(".enr-chip.chip-more").forEach((chip) => {
+    chip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      expandedChipGroups.add(chip.dataset.chipExpand);
+      if (typeof onRerender === "function") onRerender();
+    });
+  });
+
+  root.querySelectorAll(".hop-cmd button.copy, .diag-cmd button.copy").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cmd = btn.dataset.cmd || "";
       navigator.clipboard.writeText(cmd).then(() => {
         btn.textContent = "Copied";
         btn.classList.add("copied");
@@ -1155,7 +2410,280 @@ function renderAppFlows(apps) {
     });
   });
 
+  root.querySelectorAll(".agentic-copy-cmd-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cmd = btn.dataset.cmd || "";
+      if (!cmd) return;
+      navigator.clipboard.writeText(cmd).then(() => {
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy command"; }, 1500);
+      });
+    });
+  });
+}
+
+function paintInvestigationDrawer(app) {
+  const body = $("investigationDrawerBody");
+  const title = $("investigationDrawerTitle");
+  const meta = $("investigationDrawerMeta");
+  if (!body || !app) return;
+  const appName = app.app || "";
+  const namespace = app.namespace || "";
+  const appKey = `drawer-${namespace}-${appName}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const isHealthy = app.overall_status === "pass";
+  title.textContent = appName || "Investigation";
+  meta.textContent = namespace || "";
+
+  let html = `<div class="app-card ${app.overall_status}" data-app="${escapeAttr(appName)}" data-namespace="${escapeAttr(namespace)}" data-prompt="${escapeAttr(app.investigate_prompt || "")}">`;
+  html += `<div style="margin-bottom:10px"><span class="status-pill ${app.overall_status}">${statusLabel(app.overall_status)}</span></div>`;
+  html += isHealthy ? renderHealthyCompactBody(app, appKey) : renderFailingCardBody(app, appKey);
+  if (!isHealthy) {
+    html += `<div class="app-card-footer" style="margin-top:12px">`;
+    if (app.investigate_prompt) {
+      html += `<button class="app-investigate-btn drawer-open-chat" type="button">Open in chat</button>`;
+    }
+    html += `<button class="app-agentic-btn" type="button">Run agent analysis</button>`;
+    html += `</div>`;
+  }
+  html += "</div>";
+  body.innerHTML = html;
+
+  window.__investigationDrawer = { appName, namespace, app };
+  window.__drawerAppSeed = app.investigate_seed || null;
+
+  wireAppInteractiveRoot(body, {
+    onRerender: () => {
+      const ctx = window.__investigationDrawer;
+      if (ctx && ctx.app) paintInvestigationDrawer(ctx.app);
+    },
+  });
+
+  body.querySelectorAll(".drawer-open-chat, .app-investigate-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const prompt = app.investigate_prompt;
+      if (!prompt) return;
+      pendingDiagnosisSeed = window.__drawerAppSeed || null;
+      closeInvestigationDrawer();
+      showView("chat");
+      $("input").value = prompt;
+      $("input").focus();
+    });
+  });
+
+  body.querySelectorAll(".app-agentic-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      btn.disabled = true;
+      btn.textContent = "Queueing…";
+      try {
+        const filterQs2 = `filter=${encodeURIComponent(appFilter)}`;
+        const probeQs2 = probeRoutes ? "&probe=true" : "";
+        const nsQs2 = namespace ? `&namespace=${encodeURIComponent(namespace)}` : "";
+        const appQs2 = `&app=${encodeURIComponent(appName)}`;
+        const r = await fetch(`/api/apps/agentic/run?${filterQs2}${probeQs2}${nsQs2}${appQs2}`, { method: "POST" });
+        if (!r.ok) throw new Error(`agentic run ${r.status}`);
+        await openInvestigationDrawer(appName, namespace);
+      } catch (err) {
+        body.insertAdjacentHTML("afterbegin", `<div class="hint">Agent run failed: ${escapeHtml(err.message)}</div>`);
+        btn.disabled = false;
+        btn.textContent = "Run agent analysis";
+      }
+    });
+  });
+
+  body.querySelectorAll(".agentic-approve-btn, .agentic-reject-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const jobId = btn.dataset.jobId || "";
+      const decision = btn.dataset.decision || "";
+      if (!jobId || !decision) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch(`/api/apps/agentic/approval?job_id=${encodeURIComponent(jobId)}&decision=${encodeURIComponent(decision)}`, { method: "POST" });
+        if (!r.ok) throw new Error(`approval ${r.status}`);
+        await openInvestigationDrawer(appName, namespace);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  scheduleDrawerPoll();
+}
+
+async function openInvestigationDrawer(appName, namespace, { quiet = false } = {}) {
+  const drawer = $("investigationDrawer");
+  const backdrop = $("investigationBackdrop");
+  const body = $("investigationDrawerBody");
+  if (!drawer || !body) return;
+  drawer.hidden = false;
+  if (backdrop) backdrop.hidden = false;
+  window.__investigationDrawer = { appName, namespace, app: (window.__investigationDrawer || {}).app || null };
+  if (!quiet) {
+    body.innerHTML = '<div class="hint">Loading detail…</div>';
+  }
+  try {
+    const filterQs = `filter=${encodeURIComponent(appFilter)}`;
+    const probeQs = probeRoutes ? "&probe=true" : "";
+    const nsQs = namespace ? `&namespace=${encodeURIComponent(namespace)}` : "";
+    const appQs = `&app=${encodeURIComponent(appName)}`;
+    const res = await fetch(`/api/apps/flows/app?${filterQs}${probeQs}${nsQs}${appQs}`);
+    if (!res.ok) throw new Error(`/api/apps/flows/app returned ${res.status}`);
+    const app = await res.json();
+    // Ignore stale responses if user opened another app.
+    const cur = window.__investigationDrawer;
+    if (!cur || cur.appName !== appName || (namespace && cur.namespace !== namespace)) return;
+    paintInvestigationDrawer(app);
+  } catch (err) {
+    if (!quiet) {
+      body.innerHTML = `<div class="hint">Could not load app detail — ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
+const STATUS_ICONS = {
+  fail: `<svg class="status-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6"/><line x1="5" y1="5" x2="11" y2="11"/><line x1="11" y1="5" x2="5" y2="11"/></svg>`,
+  warn: `<svg class="status-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><polygon points="8,2 14,14 2,14"/><line x1="8" y1="7" x2="8" y2="10"/><circle cx="8" cy="12" r="0.5" fill="currentColor"/></svg>`,
+  degraded: `<svg class="status-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6"/><line x1="5" y1="8" x2="11" y2="8"/></svg>`,
+  pass: `<svg class="status-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6"/><polyline points="5,8 7,10 11,6"/></svg>`,
+  no_access: `<svg class="status-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="6"/><line x1="4" y1="8" x2="12" y2="8" stroke-dasharray="2"/></svg>`,
+};
+
+function statusIcon(s) {
+  return STATUS_ICONS[s] || STATUS_ICONS.warn;
+}
+
+function statusBadge(st) {
+  const icon = statusIcon(st);
+  return `<span class="status-badge ${st}">${icon}${statusLabel(st)}</span>`;
+}
+
+function footprintHtml(app) {
+  const parts = [];
+  if (app.quota_cpu_pct != null) {
+    const cls = app.quota_cpu_pct >= 90 ? "hot" : app.quota_cpu_pct >= 70 ? "warn" : "ok";
+    parts.push(`<span class="footprint-pill ${cls}">${Math.round(app.quota_cpu_pct)}% CPU</span>`);
+  }
+  if (app.quota_mem_pct != null) {
+    const cls = app.quota_mem_pct >= 90 ? "hot" : app.quota_mem_pct >= 70 ? "warn" : "ok";
+    parts.push(`<span class="footprint-pill ${cls}">${Math.round(app.quota_mem_pct)}% MEM</span>`);
+  }
+  return parts.length ? parts.join("") : `<span class="footprint-pill ok">—</span>`;
+}
+
+function renderCompactTable(apps) {
+  const table = $("appCompactTable");
+  if (!table) return;
+  const tbody = table.querySelector("tbody");
+  if (!apps || !apps.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="hint">No applications match the current filter.</td></tr>';
+    return;
+  }
+  const sorted = sortAppsBySeverity(apps);
+  tbody.innerHTML = sorted.map((app) => {
+    const type = app.workload_kind || (app.has_route ? "Route" : "—");
+    const reason = app.top_reason || "—";
+    const hop = app.failing_hop || "—";
+    const canInvestigate = app.overall_status !== "pass";
+    const recent = app.recent_change
+      ? ' <span class="recent-change-badge">↻</span>'
+      : "";
+    return `<tr class="compact-row ${app.overall_status}" data-app="${escapeAttr(app.app)}" data-namespace="${escapeAttr(app.namespace)}">
+      <td class="ct-name">${escapeHtml(app.app)}${recent}</td>
+      <td class="ct-kind mono">${escapeHtml(type)}</td>
+      <td class="ct-status">${statusBadge(app.overall_status)}</td>
+      <td class="ct-hop mono">${escapeHtml(hop)}</td>
+      <td class="ct-reason">${escapeHtml(reason)}</td>
+      <td class="ct-footprint">${footprintHtml(app)}</td>
+      <td class="compact-actions">
+        ${canInvestigate ? '<button type="button" class="compact-investigate-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><circle cx="7" cy="7" r="4.5"/><line x1="10.5" y1="10.5" x2="14" y2="14"/></svg> Investigate</button>' : ""}
+        <button type="button" class="compact-refresh-btn"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><polyline points="13,2 13,7 8,7"/><path d="M3.5 10a6 6 0 1 0 .9-4.3"/></svg></button>
+      </td>
+    </tr>`;
+  }).join("");
+
+  tbody.querySelectorAll(".compact-investigate-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const row = btn.closest("tr");
+      if (!row) return;
+      openInvestigationDrawer(row.dataset.app, row.dataset.namespace);
+    });
+  });
+  tbody.querySelectorAll(".compact-refresh-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const row = btn.closest("tr");
+      if (!row) return;
+      const appName = row.dataset.app;
+      const ns = row.dataset.namespace || selectedNamespace || "";
+      btn.disabled = true;
+      try {
+        const filterQs = `filter=${encodeURIComponent(appFilter)}`;
+        const probeQs = probeRoutes ? "&probe=true" : "";
+        const nsQs = ns ? `&namespace=${encodeURIComponent(ns)}` : "";
+        const appQs = `&app=${encodeURIComponent(appName)}`;
+        const res = await fetch(`/api/apps/scan/app?${filterQs}${probeQs}${nsQs}${appQs}`, { method: "POST" });
+        if (!res.ok) throw new Error(`scan/app ${res.status}`);
+        await loadDashboardData();
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+function renderAppFlows(apps) {
+  if (!apps || !apps.length) {
+    $("appGrid").innerHTML = '<div class="hint">No applications match the current filter.</div>';
+    return;
+  }
+  const sorted = sortAppsBySeverity(apps);
+  $("appGrid").innerHTML = sorted.map((app) => {
+    const origIdx = apps.indexOf(app);
+    const clickable = app.investigate_prompt && app.overall_status !== "pass";
+    const appKey = `${app.namespace}-${app.app}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const isHealthy = app.overall_status === "pass";
+    const host = app.route_host ? `<div class="ns">${escapeHtml(app.route_host)}</div>` : "";
+    const degraded = app.http_degraded
+      ? '<span class="http-degraded-badge">HTTP degraded</span>'
+      : "";
+    const recentBadge = (app.change_context && app.change_context.recent_change) || app.recent_change
+      ? '<span class="recent-change-badge">Recent change</span>'
+      : "";
+    const body = isHealthy
+      ? renderHealthyCompactBody(app, appKey)
+      : renderFailingCardBody(app, appKey);
+    return `<div class="app-card ${app.overall_status}${isHealthy ? " compact" : ""}${clickable ? " clickable" : ""}"
+      data-prompt="${clickable ? escapeAttr(app.investigate_prompt) : ""}"
+      data-app="${escapeAttr(app.app)}"
+      data-namespace="${escapeAttr(app.namespace)}"
+      data-seed-idx="${clickable ? origIdx : ""}">
+      <div class="app-card-header">
+        <div>
+          <h3>App: ${escapeHtml(app.app)}${recentBadge}</h3>
+          ${host}
+          <div class="ns">${escapeHtml(app.namespace)}${app.workload_kind ? " · " + escapeHtml(app.workload_kind) : ""}</div>
+        </div>
+        <span class="status-pill ${app.overall_status}">${statusLabel(app.overall_status)}${degraded}</span>
+      </div>
+      ${body}
+      <div class="app-card-footer">
+        ${clickable ? `<button class="app-investigate-btn" type="button">🔍 Investigate</button>` : ""}
+        ${!isHealthy ? `<button class="app-agentic-btn" type="button">Run agent analysis</button>` : ""}
+        <button class="app-refresh-btn" type="button">↻ Refresh app</button>
+      </div>
+    </div>`;
+  }).join("");
+
   window.__appFlowSeeds = apps.map((a) => a.investigate_seed || null);
+  window.__lastAppFlows = apps;
+
+  wireAppInteractiveRoot($("appGrid"), {
+    onRerender: () => renderAppFlows(window.__lastAppFlows || apps),
+  });
 
   const startInvestigation = (card) => {
     const prompt = card.dataset.prompt;
@@ -1170,24 +2698,127 @@ function renderAppFlows(apps) {
     $("input").focus();
   };
 
-  document.querySelectorAll(".app-card.clickable").forEach((card) => {
+  document.querySelectorAll("#appGrid .app-card.clickable").forEach((card) => {
     card.addEventListener("click", (e) => {
       if (
         e.target.closest(".flow-line") ||
         e.target.closest(".hop-evidence") ||
-        e.target.closest(".card-diagnosis") ||
-        e.target.closest(".card-enrichment") ||
+        e.target.closest(".card-section") ||
+        e.target.closest(".details-drawer") ||
+        e.target.closest(".hop-path-toggle") ||
+        e.target.closest(".actions-toggle") ||
+        e.target.closest(".platform-show-all") ||
+        e.target.closest(".enr-chip") ||
         e.target.closest("button")
       ) return;
       startInvestigation(card);
     });
   });
 
-  document.querySelectorAll(".app-investigate-btn").forEach((btn) => {
+  document.querySelectorAll("#appGrid .app-investigate-btn").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const card = btn.closest(".app-card");
       if (card) startInvestigation(card);
+    });
+  });
+
+  document.querySelectorAll("#appGrid .app-refresh-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const card = btn.closest(".app-card");
+      if (!card) return;
+      const appName = card.dataset.app;
+      const ns = card.dataset.namespace || selectedNamespace || "";
+      if (!appName) return;
+      const oldText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Refreshing…";
+      try {
+        const filterQs = `filter=${encodeURIComponent(appFilter)}`;
+        const probeQs = probeRoutes ? "&probe=true" : "";
+        const nsQs = ns ? `&namespace=${encodeURIComponent(ns)}` : "";
+        const appQs = `&app=${encodeURIComponent(appName)}`;
+        const res = await fetch(`/api/apps/scan/app?${filterQs}${probeQs}${nsQs}${appQs}`, {
+          method: "POST",
+        });
+        if (!res.ok) throw new Error(`/api/apps/scan/app returned ${res.status}`);
+        const report = await res.json();
+        if (report && report.apps) {
+          window.__lastAppsReport = report;
+          renderAppSummary(report.summary || {});
+          renderNamespacePlatform(report.namespace_platform || []);
+          renderNamespaceBanners(report.namespace_banners || []);
+          if (appListView === "compact") {
+            // Prefer summary reload so compact stays consistent.
+            await loadDashboardData();
+          } else {
+            renderAppFlows(report.apps || []);
+          }
+          const meta = $("dashboardMeta");
+          const base = meta.textContent.replace(/\s·\sscan .*/, "");
+          meta.textContent = `${base} · scan ${cacheMetaText(report._cache)}`;
+        }
+      } catch (err) {
+        const meta = $("dashboardMeta");
+        meta.textContent = `App refresh failed (${appName}) — ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    });
+  });
+
+  document.querySelectorAll("#appGrid .app-agentic-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const card = btn.closest(".app-card");
+      if (!card) return;
+      const appName = card.dataset.app;
+      const ns = card.dataset.namespace || selectedNamespace || "";
+      if (!appName) return;
+      const oldText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Queueing…";
+      try {
+        const filterQs = `filter=${encodeURIComponent(appFilter)}`;
+        const probeQs = probeRoutes ? "&probe=true" : "";
+        const nsQs = ns ? `&namespace=${encodeURIComponent(ns)}` : "";
+        const appQs = `&app=${encodeURIComponent(appName)}`;
+        const res = await fetch(`/api/apps/agentic/run?${filterQs}${probeQs}${nsQs}${appQs}`, {
+          method: "POST",
+        });
+        if (!res.ok) throw new Error(`/api/apps/agentic/run returned ${res.status}`);
+        await loadDashboardData();
+      } catch (err) {
+        const meta = $("dashboardMeta");
+        meta.textContent = `Agent analysis trigger failed (${appName}) — ${err.message}`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    });
+  });
+
+  document.querySelectorAll("#appGrid .agentic-approve-btn, #appGrid .agentic-reject-btn").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const jobId = btn.dataset.jobId || "";
+      const decision = btn.dataset.decision || "";
+      if (!jobId || !decision) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/apps/agentic/approval?job_id=${encodeURIComponent(jobId)}&decision=${encodeURIComponent(decision)}`, {
+          method: "POST",
+        });
+        if (!res.ok) throw new Error(`/api/apps/agentic/approval returned ${res.status}`);
+        await loadDashboardData();
+      } catch (err) {
+        const meta = $("dashboardMeta");
+        meta.textContent = `Approval update failed — ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 }
@@ -1197,12 +2828,134 @@ function renderAppSummary(summary) {
     $("appSummaryRow").innerHTML = "";
     return;
   }
-  $("appSummaryRow").innerHTML = Object.entries(summary)
+  let html = Object.entries(summary)
     .filter(([, count]) => count > 0)
     .map(([status, count]) =>
       `<span class="summary-chip">${statusLabel(status)}: ${count}</span>`
     )
     .join("");
+  const apps = (window.__lastAppsReport && window.__lastAppsReport.apps) || [];
+  const queued = apps.filter((a) => ["queued", "running"].includes((a.agentic_diag || {}).status)).length;
+  const done = apps.filter((a) => (a.agentic_diag || {}).status === "complete").length;
+  const waitingApproval = apps.filter((a) => (a.agentic_diag || {}).status === "needs_approval").length;
+  if (queued || done || waitingApproval) {
+    html += `<span class="summary-chip">Agentic ${done} done · ${queued} running · ${waitingApproval} approval</span>`;
+  }
+  $("appSummaryRow").innerHTML = html;
+}
+
+function initNamespaceSelector(namespaces) {
+  watchNamespaces = namespaces || [];
+  const sel = $("nsSelector");
+  if (!sel) return;
+  let html = "";
+  if (watchNamespaces.length > 1) {
+    html += `<option value="">All namespaces</option>`;
+  }
+  watchNamespaces.forEach((ns) => {
+    html += `<option value="${escapeAttr(ns)}">${escapeHtml(ns)}</option>`;
+  });
+  sel.innerHTML = html || `<option value="">(no WATCH_NAMESPACES)</option>`;
+  if (!selectedNamespace && watchNamespaces.length) {
+    selectedNamespace = watchNamespaces[0];
+  } else if (selectedNamespace && !watchNamespaces.includes(selectedNamespace)) {
+    selectedNamespace = watchNamespaces[0] || "";
+  }
+  sel.value = selectedNamespace;
+}
+
+function renderNamespacePlatformGroup(title, group) {
+  if (!group) return "";
+  let html = `<div class="enr-section"><div class="enr-title">${escapeHtml(title)}</div>`;
+  if (group.state === "ok" && group.items && group.items.length) {
+    html += renderResourceChips([group], { maxPerKind: 6, expandPrefix: `ns-${title}` });
+  } else if (group.state && group.state !== "ok") {
+    html += `<div class="enr-pod-mini">${escapeHtml(enrAccessLabel(group.state))}</div>`;
+  } else {
+    html += `<div class="enr-pod-mini">None configured</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderNamespaceBanners(banners) {
+  const host = $("nsRootCauseBanners");
+  if (!host) return;
+  const list = banners || [];
+  if (!list.length) {
+    host.style.display = "none";
+    host.innerHTML = "";
+    return;
+  }
+  host.style.display = "";
+  host.innerHTML = list.map((b) => {
+    const isMed = (b.severity || "medium") === "medium";
+    const sevClass = isMed ? "severity-medium" : "";
+    const iconStroke = isMed ? "var(--amber)" : "var(--rose)";
+    const names = (b.affected_app_names || []).slice(0, 5).join(", ");
+    const more = b.affected_apps > 5 ? ` +${b.affected_apps - 5} more` : "";
+    const ns = escapeAttr(b.namespace || "");
+    const triagePrompt = `Investigate platform-level issue in namespace ${escapeHtml(b.namespace || "")}: ${escapeHtml(b.detail || "")}`;
+    return `<div class="ns-root-cause-banner ${sevClass}" data-ns-banner="${ns}">
+      <div class="ns-banner-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="${iconStroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="12,2 22,20 2,20"/><line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="17" r="1" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="ns-banner-body">
+        <div><strong>${escapeHtml(b.title || "Namespace pressure")}</strong> &mdash; ${escapeHtml(b.detail || "")}</div>
+        <div class="ns-banner-meta">${Number(b.affected_apps || 0)} affected app(s)${names ? `: ${escapeHtml(names)}${escapeHtml(more)}` : ""}</div>
+      </div>
+      <div class="ns-banner-actions">
+        <button type="button" class="ns-banner-triage-btn" data-triage-prompt="${escapeAttr(triagePrompt)}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          Run Platform Triage
+        </button>
+      </div>
+    </div>`;
+  }).join("");
+
+  host.querySelectorAll(".ns-banner-triage-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const prompt = btn.dataset.triagePrompt || "";
+      if (!prompt) return;
+      showView("chat");
+      $("input").value = prompt;
+      $("input").focus();
+    });
+  });
+}
+
+function renderNamespacePlatform(summaries) {
+  const panel = $("nsPlatformPanel");
+  if (!panel) return;
+  if (!selectedNamespace) {
+    panel.style.display = "none";
+    panel.innerHTML = "";
+    return;
+  }
+  const summary = (summaries || []).find((s) => s.namespace === selectedNamespace);
+  if (!summary) {
+    panel.style.display = "none";
+    panel.innerHTML = "";
+    return;
+  }
+  panel.style.display = "";
+  const meta = [
+    `${summary.pod_count} pod(s) in namespace`,
+    summary.network_policy_count ? `${summary.network_policy_count} NetworkPolicy object(s)` : null,
+  ].filter(Boolean).join(" · ");
+  let html = `<div class="ns-platform-title">Namespace platform — ${escapeHtml(summary.namespace)}</div>`;
+  html += `<div class="ns-platform-meta">${escapeHtml(meta)}</div>`;
+  html += renderNamespaceCapacity(summary.capacity);
+  html += renderNamespaceQuotas(summary.resource_quotas);
+  html += renderNamespaceLimitRanges(summary.limit_ranges);
+  if (!summary.resource_quotas && !summary.limit_ranges) {
+    html += `<div class="enr-pod-mini">Enable APP_CARD_ENRICHMENT for quota/limit reads, or quota may not be configured on this project.</div>`;
+  }
+  panel.innerHTML = html;
 }
 
 function renderConnectionBanner(conn) {
@@ -1223,6 +2976,16 @@ function renderConnectionBanner(conn) {
     "the agent reads your updated kubeconfig automatically.";
 }
 
+function cacheMetaText(cacheMeta) {
+  if (!cacheMeta) return "scan unknown";
+  const age = Number(cacheMeta.cache_age_sec || 0);
+  const source = cacheMeta.cache_hit ? `cache ${age}s old` : "fresh scan";
+  if (cacheMeta.scan_status === "error" && cacheMeta.last_error) {
+    return `${source} (last refresh failed)`;
+  }
+  return source;
+}
+
 async function loadDashboardData({ force = false } = {}) {
   if (dashboardLoadInFlight && !force) return;
 
@@ -1233,23 +2996,55 @@ async function loadDashboardData({ force = false } = {}) {
     const filterQs = `filter=${encodeURIComponent(appFilter)}`;
     const probeQs = probeRoutes ? "&probe=true" : "";
     const refreshQs = force ? "&refresh=true" : "";
+    const nsQs = selectedNamespace
+      ? `&namespace=${encodeURIComponent(selectedNamespace)}`
+      : "";
+    const viewQs = appListView === "compact" ? "&view=summary" : "";
     const [conn, appsReport, clusterReport] = await Promise.all([
       fetchJson("/api/connection/status"),
-      fetchJson(`/api/apps/flows?${filterQs}${probeQs}${refreshQs}`),
+      fetchJson(`/api/apps/flows?${filterQs}${probeQs}${refreshQs}${nsQs}${viewQs}`),
       fetchJson("/api/health?scope=cluster"),
     ]);
 
     if (loadId !== dashboardLoadSeq) return;
 
-    const meta = $("dashboardMeta");
     renderConnectionBanner(conn);
+    if (conn.watch_namespaces && conn.watch_namespaces.length) {
+      initNamespaceSelector(conn.watch_namespaces);
+    }
+
+    const meta = $("dashboardMeta");
     const version = conn.cluster_version || clusterReport.cluster_version || "unknown";
     meta.textContent =
       `${conn.mode} · ${conn.reachable ? "connected" : "not connected"} · ` +
-      `${version} · last checked ${new Date(appsReport.generated_at).toLocaleTimeString()}`;
+      `${version} · last checked ${new Date(appsReport.generated_at).toLocaleTimeString()} · ` +
+      `scan ${cacheMetaText(appsReport._cache)}`;
 
     renderAppSummary(appsReport.summary);
-    renderAppFlows(appsReport.apps || []);
+    renderNamespacePlatform(appsReport.namespace_platform || []);
+    renderNamespaceBanners(appsReport.namespace_banners || []);
+    setAppListLayout(appListView);
+    if (appListView === "compact") {
+      renderCompactTable(appsReport.apps || []);
+      const ctx = window.__investigationDrawer;
+      if (ctx && ctx.appName && !$("investigationDrawer")?.hidden) {
+        openInvestigationDrawer(ctx.appName, ctx.namespace, { quiet: true });
+      }
+    } else {
+      renderAppFlows(appsReport.apps || []);
+    }
+    const activeJobs = (appsReport.apps || []).some((a) => {
+      const st = (a.agentic_diag && a.agentic_diag.status) || a.agentic_job_status;
+      return st === "queued" || st === "running" || st === "needs_approval";
+    });
+    if (activeJobs && app_configurableProgressiveUpdates()) {
+      setTimeout(() => {
+        if (!dashboardLoadInFlight && $("dashboardView").classList.contains("active")) {
+          loadDashboardData();
+        }
+      }, 1500);
+    }
+    window.__lastAppsReport = appsReport;
     renderHealthSummary(clusterReport.summary);
     renderHealthChecks(clusterReport.checks || []);
     dashboardHasData = true;
@@ -1278,6 +3073,10 @@ async function loadDashboardData({ force = false } = {}) {
       dashboardLoadInFlight = false;
     }
   }
+}
+
+function app_configurableProgressiveUpdates() {
+  return true;
 }
 
 async function loadHealthReport() {

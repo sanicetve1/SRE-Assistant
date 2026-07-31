@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "namespace": "team-a",
+  "app": "worker",
+  "expected_root_cause": "pvc_pending",
+  "hops": [
+    {"hop": "route", "status": "n/a", "detail": "No route"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "fail", "detail": "0 ready backends"},
+    {"hop": "pods", "status": "fail", "detail": "Pods Pending"}
+  ],
+  "workload": {
+    "kind": "StatefulSet",
+    "name": "worker",
+    "desired": 1,
+    "ready": 0
+  },
+  "pods": [
+    {
+      "name": "worker-0",
+      "phase": "Pending",
+      "ready": false,
+      "symptoms": ["Pending"]
+    }
+  ],
+  "events": [
+    {
+      "reason": "FailedScheduling",
+      "message": "waiting for a volume to be created for PersistentVolumeClaim data-worker-0",
+      "involved_name": "worker-0",
+      "type": "Warning"
+    }
+  ],
+  "platform": {
+    "pvc_pending": ["data-worker-0"]
+  },
+  "evidence_refs": ["fixture:pd-pvc-pending"]
+}

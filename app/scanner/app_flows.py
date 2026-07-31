@@ -12,12 +12,20 @@ from app.connection.factory import build_client
 from app.scanner.change_context import build_change_context
 from app.scanner.hop_evidence import build_insight, enrich_hops, is_demo_resource
 from app.scanner.route_probe import HttpxRouteProber, RouteProber
-from app.schemas.apps import AppFlowHop, AppFlowReport, AppFlowsReport, AppFilter, HopStatus
+from app.schemas.apps import AppFlowHop, AppFlowReport, AppFlowsReport, AppFilter, HopStatus, NamespacePlatformSummary
 from app.schemas.health import utc_now_iso
 
 logger = logging.getLogger(__name__)
 
-_STATUS_RANK = {"fail": 5, "warn": 4, "unavailable": 3, "no_access": 2, "n/a": 1, "pass": 0}
+_STATUS_RANK = {
+    "fail": 6,
+    "degraded": 5,
+    "warn": 4,
+    "unavailable": 3,
+    "no_access": 2,
+    "n/a": 1,
+    "pass": 0,
+}
 
 
 class AppFlowClient(Protocol):
@@ -30,6 +38,14 @@ class AppFlowClient(Protocol):
     def list_deployments(self, namespace: str) -> list[dict]: ...
     def list_statefulsets(self, namespace: str) -> list[dict]: ...
     def list_events(self, namespace: str) -> list[dict]: ...
+    def read_pod_logs(
+        self,
+        namespace: str,
+        pod_name: str,
+        *,
+        container: str | None = None,
+        tail_lines: int = 50,
+    ) -> str: ...
 
     # AE3+ — optional enrichment reads; scanner calls these via getattr so a
     # client that does not implement them degrades gracefully.
@@ -45,6 +61,7 @@ class AppFlowScanner:
         self._client = client
         self._route_prober = route_prober
         self._probe_routes = False
+        self._light = False
 
     def run(
         self,
@@ -52,12 +69,15 @@ class AppFlowScanner:
         namespace_filter: str | None = None,
         app_filter: AppFilter | str | None = None,
         probe_routes: bool | None = None,
+        app_name_filter: str | None = None,
+        light: bool = False,
     ) -> AppFlowsReport:
         self._probe_routes = (
             probe_routes
             if probe_routes is not None
             else app_config.DASHBOARD_PROBE_ROUTES
         )
+        self._light = bool(light)
         try:
             client = self._client or build_client()
         except ClusterUnavailableError as exc:
@@ -69,9 +89,15 @@ class AppFlowScanner:
             )
 
         apps: list[AppFlowReport] = []
+        namespace_platform: list[NamespacePlatformSummary] = []
         for ns in _namespaces(namespace_filter):
             try:
-                apps.extend(self._scan_namespace(client, ns))
+                ns_apps, ns_summary = self._scan_namespace(
+                    client, ns, app_name_filter=app_name_filter
+                )
+                apps.extend(ns_apps)
+                if ns_summary:
+                    namespace_platform.append(ns_summary)
             except (AccessDeniedError, ClusterUnavailableError) as exc:
                 logger.warning("app flow scan failed for %s: %s", ns, exc)
                 apps.append(
@@ -95,14 +121,35 @@ class AppFlowScanner:
         for app in apps:
             summary[app.overall_status] = summary.get(app.overall_status, 0) + 1
 
-        return AppFlowsReport(
+        cluster_capacity = _aggregate_cluster_capacity(namespace_platform)
+
+        report = AppFlowsReport(
             generated_at=utc_now_iso(),
             connection_mode=client.mode,
             apps=sorted(apps, key=lambda a: (_STATUS_RANK.get(a.overall_status, 0), a.namespace, a.app), reverse=True),
             summary=summary,
+            namespace_platform=namespace_platform,
+            cluster_capacity=cluster_capacity,
         )
+        from app.scanner.namespace_root_cause import evaluate_namespace_root_causes
 
-    def _scan_namespace(self, client: AppFlowClient, namespace: str) -> list[AppFlowReport]:
+        banners = evaluate_namespace_root_causes(
+            namespace_platform=[p.model_dump() for p in namespace_platform],
+            apps=[a.model_dump() for a in report.apps],
+        )
+        if banners:
+            from app.schemas.apps import NamespaceRootCauseBanner
+
+            report.namespace_banners = [NamespaceRootCauseBanner(**b) for b in banners]
+        return report
+
+    def _scan_namespace(
+        self,
+        client: AppFlowClient,
+        namespace: str,
+        *,
+        app_name_filter: str | None = None,
+    ) -> tuple[list[AppFlowReport], NamespacePlatformSummary]:
         routes, routes_err = _try_list(client.list_routes, namespace)
         services_list, services_err = _try_list(client.list_services, namespace)
         endpoints_list, _ = _try_list(client.list_endpoints, namespace)
@@ -128,6 +175,8 @@ class AppFlowScanner:
             svc_name = route.get("spec", {}).get("to", {}).get("name", "")
             if not svc_name or svc_name in seen:
                 continue
+            if app_name_filter and svc_name != app_name_filter:
+                continue
             seen.add(svc_name)
             reports.append(
                 self._build_app(
@@ -148,6 +197,8 @@ class AppFlowScanner:
         for svc_name, service in sorted(services.items()):
             if svc_name in seen:
                 continue
+            if app_name_filter and svc_name != app_name_filter:
+                continue
             if not service.get("spec", {}).get("selector"):
                 continue
             seen.add(svc_name)
@@ -167,7 +218,9 @@ class AppFlowScanner:
                 )
             )
 
-        return reports
+        return reports, _build_namespace_platform_summary(
+            namespace, enrich_ctx, len(pods), pods, events
+        )
 
     def _build_app(
         self,
@@ -197,6 +250,29 @@ class AppFlowScanner:
         hops.append(_hop_endpoints(endpoints, matched_pods, service))
         hops.append(_hop_pods(matched_pods))
         hops.append(_hop_nodes(matched_pods))
+
+        from app.diagnostic.detectors import (
+            analyze_port_alignment,
+            analyze_route_admission,
+            analyze_selector_match,
+        )
+
+        diag_resources: dict = {}
+        diag_resources.update(analyze_selector_match(service, pods, workload))
+        diag_resources.update(analyze_route_admission(route))
+        diag_resources.update(analyze_port_alignment(service, matched_pods))
+
+        # Surface selector mismatch on the endpoints hop for operators.
+        if diag_resources.get("selector_mismatch"):
+            detail = diag_resources.get("selector_mismatch_detail") or "selector mismatch"
+            hops = [
+                (
+                    h.model_copy(update={"status": "fail", "detail": detail})
+                    if h.id == "endpoints"
+                    else h
+                )
+                for h in hops
+            ]
 
         hops = enrich_hops(
             hops,
@@ -245,6 +321,9 @@ class AppFlowScanner:
             workload_kind=workload_kind,
             workload=workload,
             overall_status=overall,
+            route=route,
+            enrich_ctx=enrich_ctx,
+            resources=diag_resources,
         )
         enrichment = _scan_enrichment(
             client=client,
@@ -253,10 +332,26 @@ class AppFlowScanner:
             matched_pods=matched_pods,
             workload_kind=workload_kind,
             workload=workload,
+            overall_status=overall,
             app_events=app_events,
             route=route,
             ctx=enrich_ctx,
+            light=self._light,
         )
+        from app.scanner.status_precision import apply_degraded_status
+
+        overall = apply_degraded_status(
+            overall, enrichment=enrichment, matched_pods=matched_pods
+        )
+        # Refresh change-context recent_change flag against final status.
+        if change_ctx is not None:
+            change_ctx = build_change_context(
+                workload_kind=workload_kind,
+                workload=workload,
+                pods=matched_pods,
+                events=app_events,
+                app_failing=overall in {"fail", "warn", "degraded"},
+            )
 
         return AppFlowReport(
             app=app_name,
@@ -311,7 +406,7 @@ def _apply_app_filter(apps: list[AppFlowReport], app_filter: AppFilter | str | N
     if not app_filter or app_filter == "all":
         return apps
     if app_filter == "failing":
-        return [a for a in apps if a.overall_status in {"fail", "warn"}]
+        return [a for a in apps if a.overall_status in {"fail", "warn", "degraded"}]
     if app_filter == "routes":
         return [a for a in apps if a.has_route]
     if app_filter == "demo":
@@ -321,11 +416,18 @@ def _apply_app_filter(apps: list[AppFlowReport], app_filter: AppFilter | str | N
 
 def _events_for_app(events: list[dict], app_name: str, pods: list[dict]) -> list[dict]:
     related = {app_name} | {p["metadata"]["name"] for p in pods}
-    return [
-        event
-        for event in events
-        if event.get("involvedObject", {}).get("name") in related
-    ]
+    out: list[dict] = []
+    for event in events:
+        involved = (
+            event.get("involvedObject")
+            or event.get("involved_object")
+            or {}
+        )
+        name = involved.get("name") or ""
+        # Include exact matches and controller-owned names (pod/rs prefixes).
+        if name in related or name.startswith(f"{app_name}-"):
+            out.append(event)
+    return out
 
 
 def _hop_route(route: dict | None, svc_name: str) -> AppFlowHop:
@@ -336,14 +438,22 @@ def _hop_route(route: dict | None, svc_name: str) -> AppFlowHop:
             status="n/a",
             detail="No route (internal-only service)",
         )
-    host = route.get("spec", {}).get("host") or "(pending host)"
-    if _route_admitted(route):
+    from app.diagnostic.detectors import analyze_route_admission
+
+    admission = analyze_route_admission(route)
+    host = admission.get("route_host") or route.get("spec", {}).get("host") or "(pending host)"
+    if admission.get("route_admitted") is True:
         return AppFlowHop(id="route", label="Route", status="pass", detail=host)
+    reason = admission.get("route_admission_reason") or "not admitted"
+    message = admission.get("route_admission_message")
+    detail = f"{host} (not admitted: {reason})"
+    if message:
+        detail = f"{detail} — {message}"
     return AppFlowHop(
         id="route",
         label="Route",
         status="warn",
-        detail=f"{host} (not admitted)",
+        detail=detail,
     )
 
 
@@ -483,8 +593,11 @@ def _scan_diagnosis(
     workload_kind: str | None,
     workload: dict | None,
     overall_status: str,
+    route: dict | None = None,
+    enrich_ctx: object | None = None,
+    resources: dict | None = None,
 ) -> dict | None:
-    """DD1: run the deterministic engine at scan time (flag-gated).
+    """DD1 + PD4: run the deterministic engine at scan time (flag-gated).
 
     Returns ``Diagnosis.model_dump()`` when ``DASHBOARD_DIAGNOSIS`` is on,
     else ``None`` (byte-identical report to today). Never raises into the scan.
@@ -493,6 +606,19 @@ def _scan_diagnosis(
         return None
     try:
         from app.diagnostic import build_scan_snapshot, diagnose
+        from app.diagnostic.platform_snapshot import build_platform_snapshot
+
+        platform = None
+        if getattr(app_config, "DIAGNOSTIC_PLATFORM_CAUSES", False):
+            platform = build_platform_snapshot(
+                workload_kind=workload_kind,
+                workload=workload,
+                route=route,
+                matched_pods=matched_pods,
+                app_events=app_events,
+                ctx=enrich_ctx,
+                app_name=app_name,
+            )
 
         snap = build_scan_snapshot(
             namespace=namespace,
@@ -502,6 +628,8 @@ def _scan_diagnosis(
             events=app_events,
             workload_kind=workload_kind,
             workload=workload,
+            platform=platform,
+            resources=resources,
         )
         return diagnose(snap).model_dump()
     except Exception:
@@ -509,14 +637,84 @@ def _scan_diagnosis(
         return None
 
 
-def _build_enrichment_context(client: AppFlowClient, namespace: str) -> object | None:
-    """AE: fetch per-namespace reads once for enrichment (flag-gated).
+def _build_namespace_platform_summary(
+    namespace: str,
+    enrich_ctx: object | None,
+    pod_count: int,
+    pods: list[dict] | None = None,
+    events: list[dict] | None = None,
+) -> NamespacePlatformSummary:
+    """Build namespace-level quota/limit/capacity summary from enrichment context reads."""
+    summary = NamespacePlatformSummary(namespace=namespace, pod_count=pod_count)
+    if enrich_ctx is None:
+        return summary
+    reads = getattr(enrich_ctx, "reads", None) or {}
+    np_read = reads.get("NetworkPolicy")
+    if np_read and np_read[0] == "ok" and np_read[1]:
+        summary.network_policy_count = len(np_read[1])
+    from app.scanner.enrichment.namespace_guards import build_limitrange_group, build_quota_group
+    from app.scanner.enrichment.platform_capacity import build_namespace_capacity
 
-    Returns ``None`` when the flag is off. AE2 needs no extra reads (pod basics
-    + rollout come from data already fetched), so this returns a bare context;
-    later phases populate it with metrics / configmaps / secrets / pvcs / etc.
+    if reads.get("ResourceQuota"):
+        summary.resource_quotas = build_quota_group(reads.get("ResourceQuota"))
+    if reads.get("LimitRange"):
+        summary.limit_ranges = build_limitrange_group(reads.get("LimitRange"))
+    summary.capacity = build_namespace_capacity(
+        pods=pods or [],
+        events=events,
+        node_read=reads.get("_nodes"),
+    )
+    return summary
+
+
+def _aggregate_cluster_capacity(
+    summaries: list[NamespacePlatformSummary],
+) -> "NamespaceCapacity | None":
+    from app.schemas.apps import NamespaceCapacity
+
+    parts = [s.capacity for s in summaries if s.capacity is not None]
+    if not parts:
+        return None
+    if any(p.state == "rbac_denied" for p in parts):
+        return NamespaceCapacity(state="rbac_denied")
+    if all(p.state != "ok" for p in parts):
+        return NamespaceCapacity(state=parts[0].state)
+
+    alloc_cpu = sum(p.allocatable_cpu_cores or 0 for p in parts if p.allocatable_cpu_cores)
+    alloc_mem = sum(p.allocatable_mem_bytes or 0 for p in parts if p.allocatable_mem_bytes)
+    req_cpu = sum(p.requested_cpu_cores or 0 for p in parts)
+    req_mem = sum(p.requested_mem_bytes or 0 for p in parts)
+    nodes = sum(p.node_count for p in parts)
+    unsched = sum(p.unschedulable_pods for p in parts)
+
+    def _pct(alloc: float | int, req: float | int) -> float | None:
+        if not alloc:
+            return None
+        return round(max(0.0, (float(alloc) - float(req)) / float(alloc) * 100.0), 1)
+
+    return NamespaceCapacity(
+        node_count=nodes,
+        allocatable_cpu_cores=alloc_cpu or None,
+        allocatable_mem_bytes=alloc_mem or None,
+        requested_cpu_cores=req_cpu or None,
+        requested_mem_bytes=req_mem or None,
+        cpu_headroom_pct=_pct(alloc_cpu, req_cpu),
+        mem_headroom_pct=_pct(alloc_mem, req_mem),
+        unschedulable_pods=unsched,
+        state="ok",
+    )
+
+
+def _build_enrichment_context(client: AppFlowClient, namespace: str) -> object | None:
+    """AE/PD: fetch per-namespace reads once for enrichment or platform diagnosis.
+
+    Returns ``None`` when neither ``APP_CARD_ENRICHMENT`` nor
+    ``DIAGNOSTIC_PLATFORM_CAUSES`` is on.
     """
-    if not getattr(app_config, "APP_CARD_ENRICHMENT", False):
+    if not (
+        getattr(app_config, "APP_CARD_ENRICHMENT", False)
+        or getattr(app_config, "DIAGNOSTIC_PLATFORM_CAUSES", False)
+    ):
         return None
     try:
         from app.scanner.enrichment.context import build_context
@@ -535,28 +733,43 @@ def _scan_enrichment(
     matched_pods: list[dict],
     workload_kind: str | None,
     workload: dict | None,
+    overall_status: str,
     app_events: list[dict],
     route: dict | None,
     ctx: object | None,
+    light: bool = False,
 ) -> "AppEnrichment | None":
     """AE: build the app card enrichment payload (flag-gated, best-effort).
 
     Returns ``None`` when ``APP_CARD_ENRICHMENT`` is off (report unchanged).
+    When ``light`` is True, skip enrichment for healthy (pass) apps to keep
+    summary/list scans cheap (E2). With ``ENABLE_SMART_ENRICHMENT``, healthy
+    apps always skip enrichment and warn/degraded skip expensive log tails.
     Never raises into the scan.
     """
     if not getattr(app_config, "APP_CARD_ENRICHMENT", False):
         return None
+    smart = bool(getattr(app_config, "ENABLE_SMART_ENRICHMENT", False))
+    if overall_status == "pass" and (light or smart):
+        return None
+    include_logs = True
+    if smart and overall_status in {"warn", "degraded"}:
+        include_logs = False
     try:
         from app.scanner.enrichment.builder import build_enrichment
 
         return build_enrichment(
             app_name=app_name,
+            namespace=namespace,
+            client=client,
+            overall_status=overall_status,
             matched_pods=matched_pods,
             workload_kind=workload_kind,
             workload=workload,
             app_events=app_events,
             route=route,
             ctx=ctx,
+            include_logs=include_logs,
         )
     except Exception:
         logger.exception("scan-time enrichment failed for %s", namespace)

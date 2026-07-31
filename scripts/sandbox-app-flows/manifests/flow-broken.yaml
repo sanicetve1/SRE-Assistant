@@ -53,16 +53,28 @@ spec:
                 configMapKeyRef:
                   name: flow-broken-config
                   key: DATABASE_URL
+            - name: INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: flow-broken-secrets
+                  key: INTERNAL_TOKEN
           ports:
             - containerPort: 8080
               name: http
           resources:
             requests:
-              cpu: 10m
-              memory: 32Mi
-            limits:
-              cpu: 100m
+              cpu: 50m
               memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: flow-broken-data
 ---
 apiVersion: v1
 kind: Service

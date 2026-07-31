@@ -4,6 +4,7 @@ No graph integration yet. Import types freely; runtime mode defaults to ``off``.
 """
 
 from app.diagnostic.engine import diagnose
+from app.diagnostic.platform_snapshot import build_platform_snapshot
 from app.diagnostic.snapshot import build_scan_snapshot
 from app.diagnostic.modes import (
     engine_binds_verdict,
@@ -22,6 +23,8 @@ from app.diagnostic.types import (
     InvestigationSnapshot,
     NextProbe,
     OperatorAction,
+    PlatformRollout,
+    PlatformSnapshot,
     PodInfo,
     WorkloadInfo,
 )
@@ -37,10 +40,13 @@ __all__ = [
     "InvestigationSnapshot",
     "NextProbe",
     "OperatorAction",
+    "PlatformRollout",
+    "PlatformSnapshot",
     "PodInfo",
     "WorkloadInfo",
     "diagnose",
     "build_scan_snapshot",
+    "build_platform_snapshot",
     "get_diagnostic_mode",
     "engine_enabled",
     "engine_steers_gather",

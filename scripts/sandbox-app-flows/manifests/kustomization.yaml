@@ -5,6 +5,7 @@ resources:
   - flow-healthy.yaml
   - flow-degraded.yaml
   - flow-broken.yaml
+  - flow-platform.yaml
 commonLabels:
   app.kubernetes.io/part-of: dashboard-flow-demo
   demo.ocp-agent.io/suite: app-flows

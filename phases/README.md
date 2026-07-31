@@ -5,6 +5,7 @@
 > **Diagnostic engine (root-cause track):** [../diagnostic/README.md](../diagnostic/README.md) — Phases D01–D07, does not replace Phases 1–14
 > **Dashboard-first diagnosis (DD track):** [../dashboard-diagnosis/README.md](../dashboard-diagnosis/README.md) — root cause + plan on each app card
 > **App card enrichment (AE track):** [../app-card-enrichment/README.md](../app-card-enrichment/README.md) — pod/app metrics + full OCP resource inventory per card
+> **Platform diagnosis (PD track):** [../platform-diagnosis/README.md](../platform-diagnosis/README.md) — Tier-2 platform root causes in the engine
 
 This folder tracks the **incremental implementation** of the investigation agent. Each build phase has its own subfolder with passing criteria, benchmarks, rollback plan, test cases, and manual verification steps.
 

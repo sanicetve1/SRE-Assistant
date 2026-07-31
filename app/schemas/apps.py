@@ -4,11 +4,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.app_resources import AppEnrichment
+from app.schemas.agentic_diag import AgenticDiagResult
+from app.schemas.app_resources import AccessState, AppEnrichment, ResourceGroup
 from app.schemas.change_context import ChangeContext
 
-HopStatus = Literal["pass", "warn", "fail", "no_access", "unavailable", "n/a"]
+HopStatus = Literal["pass", "warn", "degraded", "fail", "no_access", "unavailable", "n/a"]
 AppFilter = Literal["all", "failing", "routes", "demo"]
+AppFlowsView = Literal["full", "summary"]
 
 
 class FlowEvidenceItem(BaseModel):
@@ -53,6 +55,44 @@ class AppFlowReport(BaseModel):
     # AE1: pod/app metrics + OCP resource inventory (present only when
     # APP_CARD_ENRICHMENT is enabled). Off = None = report unchanged.
     enrichment: AppEnrichment | None = None
+    # AD0+: optional background deep diagnosis for failed apps.
+    agentic_diag: AgenticDiagResult | None = None
+
+
+class NamespaceCapacity(BaseModel):
+    """Scheduling headroom: pod requests vs node allocatable (Option C2)."""
+
+    node_count: int = 0
+    allocatable_cpu_cores: float | None = None
+    allocatable_mem_bytes: int | None = None
+    requested_cpu_cores: float | None = None
+    requested_mem_bytes: int | None = None
+    cpu_headroom_pct: float | None = None
+    mem_headroom_pct: float | None = None
+    unschedulable_pods: int = 0
+    state: AccessState = "ok"
+
+
+class NamespacePlatformSummary(BaseModel):
+    """Namespace-level platform context (quota, limits, shared guards)."""
+
+    namespace: str
+    pod_count: int = 0
+    network_policy_count: int = 0
+    resource_quotas: ResourceGroup | None = None
+    limit_ranges: ResourceGroup | None = None
+    capacity: NamespaceCapacity | None = None
+
+
+class NamespaceRootCauseBanner(BaseModel):
+    """E4 — top-of-dashboard banner when namespace pressure drives failures."""
+
+    namespace: str
+    severity: str = "medium"
+    title: str
+    detail: str
+    affected_apps: int = 0
+    affected_app_names: list[str] = Field(default_factory=list)
 
 
 class AppFlowsReport(BaseModel):
@@ -60,3 +100,36 @@ class AppFlowsReport(BaseModel):
     connection_mode: str
     apps: list[AppFlowReport] = Field(default_factory=list)
     summary: dict[str, int] = Field(default_factory=dict)
+    namespace_platform: list[NamespacePlatformSummary] = Field(default_factory=list)
+    cluster_capacity: NamespaceCapacity | None = None
+    namespace_banners: list[NamespaceRootCauseBanner] = Field(default_factory=list)
+
+
+class AppListItem(BaseModel):
+    """Lightweight per-app row for dense list / compact table (E0)."""
+
+    app: str
+    namespace: str
+    workload_kind: str | None = None
+    has_route: bool = False
+    is_demo: bool = False
+    overall_status: HopStatus
+    failing_hop: str | None = None
+    top_reason: str | None = None
+    http_degraded: bool = False
+    agentic_job_status: str | None = None
+    recent_change: bool = False
+    quota_cpu_pct: float | None = None
+    quota_mem_pct: float | None = None
+
+
+class AppFlowsSummaryReport(BaseModel):
+    """Summary envelope: same meta as full report, lightweight app rows."""
+
+    generated_at: str
+    connection_mode: str
+    apps: list[AppListItem] = Field(default_factory=list)
+    summary: dict[str, int] = Field(default_factory=dict)
+    namespace_platform: list[NamespacePlatformSummary] = Field(default_factory=list)
+    cluster_capacity: NamespaceCapacity | None = None
+    namespace_banners: list[NamespaceRootCauseBanner] = Field(default_factory=list)

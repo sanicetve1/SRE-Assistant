@@ -104,6 +104,8 @@ def build_scan_snapshot(
     events: list[dict] | None = None,
     workload_kind: str | None = None,
     workload: dict | None = None,
+    platform: Any = None,
+    resources: dict[str, Any] | None = None,
 ) -> InvestigationSnapshot:
     """DD1: Build a *rich* snapshot from scanner-parsed data (direct API).
 
@@ -136,6 +138,17 @@ def build_scan_snapshot(
     pod_infos = [_scan_pod_info(p) for p in (pods or [])]
     event_infos = [_scan_event_info(e) for e in (events or [])]
 
+    plat = None
+    if platform is not None:
+        from app.diagnostic.types import PlatformSnapshot
+
+        if isinstance(platform, PlatformSnapshot):
+            plat = platform
+        elif hasattr(platform, "model_dump"):
+            plat = PlatformSnapshot.model_validate(platform.model_dump())
+        elif isinstance(platform, dict):
+            plat = PlatformSnapshot.model_validate(platform)
+
     return InvestigationSnapshot(
         namespace=namespace,
         app=app,
@@ -143,6 +156,8 @@ def build_scan_snapshot(
         workload=wl,
         pods=pod_infos,
         events=event_infos,
+        platform=plat,
+        resources=dict(resources or {}),
         evidence_refs=["scan:dashboard"],
     )
 
@@ -189,6 +204,7 @@ def _scan_pod_ready(pod: dict) -> bool | None:
 
 def _scan_pod_info(pod: dict) -> PodInfo:
     from app.connection.client import pod_failure_reason
+    from app.diagnostic.detectors import extract_container_terminations
 
     meta = pod.get("metadata") or {}
     name = meta.get("name") or ""
@@ -203,7 +219,29 @@ def _scan_pod_info(pod: dict) -> PodInfo:
     if phase == "Pending" and not symptoms:
         symptoms.append("Pending")
 
-    return PodInfo(name=str(name), phase=phase, ready=ready, symptoms=symptoms)
+    last_exit: int | None = None
+    last_term: str | None = None
+    for row in extract_container_terminations([pod]):
+        code = row.get("exit_code")
+        term = row.get("reason")
+        if term == "OOMKilled" and "OOMKilled" not in symptoms:
+            symptoms.append("OOMKilled")
+        if code == 137 and "OOMKilled" not in symptoms:
+            symptoms.append("OOMKilled")
+        if last_exit is None and code is not None:
+            last_exit = int(code)
+            last_term = str(term) if term else None
+        if term and last_term is None:
+            last_term = str(term)
+
+    return PodInfo(
+        name=str(name),
+        phase=phase,
+        ready=ready,
+        symptoms=symptoms,
+        last_exit_code=last_exit,
+        last_termination_reason=last_term,
+    )
 
 
 def _scan_event_info(event: dict) -> EventInfo:

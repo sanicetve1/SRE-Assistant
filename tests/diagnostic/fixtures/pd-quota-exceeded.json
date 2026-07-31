@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "namespace": "team-a",
+  "app": "billing-api",
+  "expected_root_cause": "resource_quota_exceeded",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "fail", "detail": "0 ready backends"},
+    {"hop": "workload", "status": "warn", "detail": "Deployment not ready"},
+    {"hop": "pods", "status": "fail", "detail": "Pods Pending"}
+  ],
+  "workload": {
+    "kind": "Deployment",
+    "name": "billing-api",
+    "desired": 2,
+    "ready": 0
+  },
+  "pods": [
+    {
+      "name": "billing-api-abc",
+      "phase": "Pending",
+      "ready": false,
+      "symptoms": ["Pending"]
+    }
+  ],
+  "events": [
+    {
+      "reason": "FailedCreate",
+      "message": "Error creating: pods \"billing-api-abc\" is forbidden: exceeded quota: team-quota",
+      "involved_name": "billing-api",
+      "type": "Warning"
+    }
+  ],
+  "platform": {
+    "quota_exceeded": true,
+    "quota_detail": "pods=2/2"
+  },
+  "evidence_refs": ["fixture:pd-quota-exceeded"]
+}

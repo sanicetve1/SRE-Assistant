@@ -1,0 +1,130 @@
+# Shared platform resources for dashboard enrichment + PD demos
+---
+# flow-healthy — HPA, PDB, dedicated ServiceAccount (PVC on flow-broken only; RWO cannot multi-attach)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: flow-healthy-secrets
+  labels:
+    app: flow-healthy
+type: Opaque
+stringData:
+  API_KEY: "demo-healthy-key"
+  DB_PASSWORD: "demo-healthy-pass"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: flow-healthy-pdb
+  labels:
+    app: flow-healthy
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: flow-healthy
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: flow-healthy-hpa
+  labels:
+    app: flow-healthy
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: flow-healthy
+  minReplicas: 2
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flow-healthy-sa
+  labels:
+    app: flow-healthy
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flow-healthy-view
+  labels:
+    app: flow-healthy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: flow-healthy-sa
+---
+# flow-degraded — PDB + deny-all ingress NP (pods stay Ready, route traffic fails)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: flow-degraded-secrets
+  labels:
+    app: flow-degraded
+type: Opaque
+stringData:
+  SESSION_KEY: "demo-degraded-session"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: flow-degraded-pdb
+  labels:
+    app: flow-degraded
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: flow-degraded
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flow-degraded-isolated
+  labels:
+    app: flow-degraded
+  annotations:
+    demo.ocp-agent.io/description: "Deny all ingress — route traffic fails while pods stay Ready (tcp probe)."
+spec:
+  podSelector:
+    matchLabels:
+      app: flow-degraded
+  policyTypes:
+    - Ingress
+  ingress: []
+---
+# flow-broken — Secret + PVC referenced by pod spec (enrichment inventory while pods Pending)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: flow-broken-secrets
+  labels:
+    app: flow-broken
+type: Opaque
+stringData:
+  APP_TOKEN: "placeholder-only"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: flow-broken-data
+  labels:
+    app: flow-broken
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi

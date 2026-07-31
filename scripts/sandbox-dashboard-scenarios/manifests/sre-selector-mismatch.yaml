@@ -1,0 +1,58 @@
+# Running pods, but the Service selector intentionally matches none of them.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sre-selector-mismatch
+  labels:
+    app: sre-selector-mismatch
+    demo.ocp-agent.io/suite: dashboard-scenarios
+    demo.ocp-agent.io/scenario: selector-mismatch
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sre-selector-mismatch
+  template:
+    metadata:
+      labels:
+        app: sre-selector-mismatch
+        demo.ocp-agent.io/suite: dashboard-scenarios
+    spec:
+      containers:
+        - name: app
+          image: registry.redhat.io/ubi9/ubi-minimal:latest
+          command: ["sh", "-c", "sleep 3600"]
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sre-selector-mismatch
+  labels:
+    app: sre-selector-mismatch
+    demo.ocp-agent.io/suite: dashboard-scenarios
+spec:
+  selector:
+    app: intentionally-wrong-selector
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: sre-selector-mismatch
+  labels:
+    app: sre-selector-mismatch
+    demo.ocp-agent.io/suite: dashboard-scenarios
+spec:
+  to: {kind: Service, name: sre-selector-mismatch}
+  port: {targetPort: http}
+  tls: {termination: edge}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "namespace": "team-a",
+  "app": "secure-api",
+  "expected_root_cause": "route_tls_misconfigured",
+  "hops": [
+    {"hop": "route", "status": "warn", "detail": "TLS certificate mismatch"},
+    {"hop": "traffic", "status": "fail", "detail": "probe failed: bad gateway"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "ok", "detail": "1 ready backend"},
+    {"hop": "pods", "status": "ok", "detail": "Pods Running"}
+  ],
+  "workload": {
+    "kind": "Deployment",
+    "name": "secure-api",
+    "desired": 1,
+    "ready": 1
+  },
+  "pods": [
+    {"name": "secure-api-1", "phase": "Running", "ready": true, "symptoms": []}
+  ],
+  "events": [],
+  "platform": {
+    "route_tls_insecure": true,
+    "route_tls_detail": "no TLS · edge"
+  },
+  "evidence_refs": ["fixture:pd-route-tls"]
+}

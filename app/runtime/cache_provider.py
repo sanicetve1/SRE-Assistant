@@ -1,0 +1,19 @@
+"""Cache provider abstraction (memory now; Redis later without caller changes)."""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+
+class CacheProvider(Protocol):
+    def get(self, key: str) -> Any | None: ...
+
+    def set(self, key: str, value: Any, *, ttl_sec: int | None = None) -> None: ...
+
+    def delete(self, key: str) -> None: ...
+
+    def exists(self, key: str) -> bool: ...
+
+    def clear(self) -> None: ...
+
+    def keys(self, prefix: str = "") -> list[str]: ...

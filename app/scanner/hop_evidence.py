@@ -20,10 +20,15 @@ def enrich_hops(
     pods: list[dict],
     events: list[dict],
 ) -> list[AppFlowHop]:
+    """Attach checklist evidence for every hop that has an enricher.
+
+    Pass hops get evidence (Host/TLS/Selector/…) so the UI can show what was
+    checked. Remediation commands stay on fail/warn only to avoid noise.
+    """
     enriched: list[AppFlowHop] = []
     for hop in hops:
         builder = _ENRICHERS.get(hop.id)
-        if builder is None or hop.status not in {"fail", "warn"}:
+        if builder is None or hop.status in {"n/a", "unavailable", "no_access"}:
             enriched.append(hop)
             continue
         evidence, commands = builder(
@@ -36,6 +41,8 @@ def enrich_hops(
             pods=pods,
             events=events,
         )
+        if hop.status not in {"fail", "warn"}:
+            commands = []
         enriched.append(
             hop.model_copy(
                 update={
@@ -105,8 +112,10 @@ def _enrich_route(**ctx) -> tuple[list[FlowEvidenceItem], list[FlowCommand]]:
     if not route:
         return [], []
     spec = route.get("spec", {})
+    admitted = "yes" if hop.status == "pass" else ("no" if hop.status in {"fail", "warn"} else hop.status)
     evidence = [
         FlowEvidenceItem(label="Host", value=spec.get("host") or "(pending)"),
+        FlowEvidenceItem(label="Admitted", value=admitted),
         FlowEvidenceItem(
             label="TLS",
             value=spec.get("tls", {}).get("termination") or "none",
@@ -221,7 +230,7 @@ def _enrich_pods(**ctx) -> tuple[list[FlowEvidenceItem], list[FlowCommand]]:
                 commands.append(cmd)
 
     for event in _events_for_pods(events, pods)[:3]:
-        obj = event.get("involvedObject", {})
+        obj = event.get("involvedObject") or event.get("involved_object") or {}
         evidence.append(
             FlowEvidenceItem(
                 label=f"Event {event.get('reason', 'Warning')}",
@@ -354,7 +363,7 @@ def _events_for_pods(events: list[dict], pods: list[dict]) -> list[dict]:
     names = {p["metadata"]["name"] for p in pods}
     matched = []
     for event in events:
-        obj = event.get("involvedObject", {})
+        obj = event.get("involvedObject") or event.get("involved_object") or {}
         if obj.get("name") in names:
             matched.append(event)
     return matched

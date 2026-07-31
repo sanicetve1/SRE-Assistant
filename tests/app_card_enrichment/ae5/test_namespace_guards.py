@@ -24,7 +24,13 @@ def test_quota_group_items():  # TC-AE5-01
     grp = build_quota_group(read)
     assert grp.state == "ok"
     assert grp.items[0].name == "team-quota"
-    assert "requests.cpu=2/4" in (grp.items[0].detail or "")
+    assert "CPU req 2/4" in (grp.items[0].detail or "")
+    assert len(grp.items[0].metrics) >= 1
+    cpu = next(m for m in grp.items[0].metrics if m.key == "requests.cpu")
+    assert cpu.label == "CPU requests"
+    assert cpu.used == "2"
+    assert cpu.hard == "4"
+    assert cpu.pct == 50.0
 
 
 def test_quota_group_empty():  # TC-AE5-02
@@ -42,7 +48,7 @@ def test_limitrange_group():  # TC-AE5-04
     read = ("ok", [{"metadata": {"name": "lr"}, "spec": {"limits": [{"type": "Container"}]}}], None)
     grp = build_limitrange_group(read)
     assert grp.state == "ok"
-    assert grp.items[0].detail == "Container"
+    assert "Container" in (grp.items[0].detail or "")
 
 
 def _pod_on(node: str) -> dict:

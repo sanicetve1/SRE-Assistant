@@ -176,6 +176,8 @@ class FakeClusterClient:
         network_policies: list[dict] | None = None,
         pdbs: list[dict] | None = None,
         role_bindings: list[dict] | None = None,
+        pod_logs: dict[str, str] | None = None,
+        deny_pod_logs: bool = False,
     ) -> None:
         self.deny_operators = deny_operators
         self.deny_nodes = deny_nodes
@@ -194,6 +196,8 @@ class FakeClusterClient:
         self.network_policies = network_policies if network_policies is not None else []
         self.pdbs = pdbs if pdbs is not None else []
         self.role_bindings = role_bindings if role_bindings is not None else []
+        self.pod_logs = pod_logs if pod_logs is not None else {}
+        self.deny_pod_logs = deny_pod_logs
         self.pods = pods if pods is not None else [FAILING_POD, HEALTHY_POD, BUILD_POD]
         self.deployments = deployments if deployments is not None else []
         self.statefulsets = statefulsets if statefulsets is not None else []
@@ -333,3 +337,44 @@ class FakeClusterClient:
                 '{"kind":"Status","status":"Failure","message":"Unauthorized","reason":"Unauthorized","code":401}'
             )
         return self.events
+
+    def scale_workload(
+        self, namespace: str, kind: str, name: str, replicas: int
+    ) -> None:
+        """E7 test hook — mutate in-memory Deployment/StatefulSet replicas."""
+        items = self.deployments if kind == "Deployment" else self.statefulsets
+        for item in items:
+            meta = item.get("metadata") or {}
+            if meta.get("name") == name and meta.get("namespace") == namespace:
+                item.setdefault("spec", {})["replicas"] = int(replicas)
+                item.setdefault("status", {})["readyReplicas"] = int(replicas)
+                return
+        raise KeyError(f"{kind}/{name} not found in {namespace}")
+
+    def delete_pod(self, namespace: str, name: str) -> None:
+        self.pods = [
+            p
+            for p in self.pods
+            if not (
+                (p.get("metadata") or {}).get("name") == name
+                and (p.get("metadata") or {}).get("namespace") == namespace
+            )
+        ]
+
+    def read_pod_logs(
+        self,
+        namespace: str,
+        pod_name: str,
+        *,
+        container: str | None = None,
+        tail_lines: int = 50,
+    ) -> str:
+        if self.deny_pod_logs:
+            raise AccessDeniedError(
+                '{"kind":"Status","status":"Failure","message":"pods/log forbidden","reason":"Forbidden","code":403}'
+            )
+        text = self.pod_logs.get(pod_name, "")
+        if not text:
+            return ""
+        lines = text.splitlines()
+        return "\n".join(lines[-tail_lines:])

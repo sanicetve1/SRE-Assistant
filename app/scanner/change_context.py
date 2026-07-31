@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.connection.client import pod_failure_reason
 from app.schemas.change_context import ChangeContext
+
+_GITOPS_ANNOTATIONS = (
+    ("argocd.argoproj.io/tracking-id", "Argo CD"),
+    ("argocd.argoproj.io/app-name", "Argo CD"),
+    ("kustomize.toolkit.fluxcd.io/name", "Flux"),
+    ("helm.toolkit.fluxcd.io/name", "Flux"),
+)
 
 
 def build_change_context(
@@ -23,8 +30,10 @@ def build_change_context(
     ctx = ChangeContext(workload_kind=workload_kind)
     if workload:
         _fill_workload(ctx, workload)
+    ctx.restarted_at = _restarted_at(pods)
     if app_failing:
         ctx.failing_since = _failing_since(pods, events)
+    ctx.recent_change = _is_recent_change(ctx, within_hours=24)
 
     if not any(
         [
@@ -33,6 +42,9 @@ def build_change_context(
             ctx.change_cause,
             ctx.last_rollout_at,
             ctx.failing_since,
+            ctx.restarted_at,
+            ctx.gitops_source,
+            ctx.image_changed,
         ]
     ):
         return None
@@ -43,16 +55,28 @@ def _fill_workload(ctx: ChangeContext, workload: dict) -> None:
     meta = workload.get("metadata", {})
     spec = workload.get("spec", {})
     status = workload.get("status", {})
+    annotations = meta.get("annotations") or {}
 
     ctx.replicas_desired = spec.get("replicas")
     ctx.replicas_ready = status.get("readyReplicas") or status.get("ready_replicas") or 0
     ctx.rollout_revision = status.get("observedGeneration") or meta.get("generation")
-    ctx.change_cause = (meta.get("annotations") or {}).get("kubernetes.io/change-cause")
+    ctx.change_cause = annotations.get("kubernetes.io/change-cause")
+    ctx.gitops_source = _gitops_source(annotations)
 
     template = spec.get("template", {})
     containers = template.get("spec", {}).get("containers") or []
     if containers:
         ctx.image = containers[0].get("image")
+
+    prev = annotations.get("ocp-agent.io/previous-image") or annotations.get(
+        "kubectl.kubernetes.io/last-applied-image"
+    )
+    if not prev:
+        # ReplicaSet-style image change hint from annotation when present.
+        prev = annotations.get("image.openshift.io/triggers-previous")
+    if prev and ctx.image and prev != ctx.image:
+        ctx.previous_image = prev
+        ctx.image_changed = True
 
     for cond in status.get("conditions") or []:
         if cond.get("type") == "Progressing":
@@ -65,6 +89,49 @@ def _fill_workload(ctx: ChangeContext, workload: dict) -> None:
         created = meta.get("creationTimestamp") or meta.get("creation_timestamp")
         if created:
             ctx.last_rollout_at = _human_age(created)
+
+
+def _gitops_source(annotations: dict) -> str | None:
+    for key, label in _GITOPS_ANNOTATIONS:
+        if annotations.get(key):
+            return label
+    return None
+
+
+def _restarted_at(pods: list[dict]) -> str | None:
+    newest: datetime | None = None
+    for pod in pods or []:
+        for cs in (pod.get("status") or {}).get("containerStatuses") or []:
+            state = cs.get("state") or {}
+            running = state.get("running") or {}
+            ts = _parse_ts(running.get("startedAt") or running.get("started_at") or "")
+            if ts and (newest is None or ts > newest):
+                newest = ts
+    if newest is None:
+        return None
+    return _human_age(newest.isoformat().replace("+00:00", "Z"))
+
+
+def _is_recent_change(ctx: ChangeContext, *, within_hours: int) -> bool:
+    if ctx.image_changed:
+        return True
+    for raw in (ctx.last_rollout_at, ctx.restarted_at):
+        # Human ages like "3h ago" / "20m ago" / "just now"
+        if not raw:
+            continue
+        if raw == "just now":
+            return True
+        if raw.endswith("m ago"):
+            try:
+                return int(raw.replace("m ago", "")) < within_hours * 60
+            except ValueError:
+                continue
+        if raw.endswith("h ago"):
+            try:
+                return int(raw.replace("h ago", "")) < within_hours
+            except ValueError:
+                continue
+    return False
 
 
 def _failing_since(pods: list[dict], events: list[dict]) -> str | None:
@@ -86,7 +153,7 @@ def _failing_since(pods: list[dict], events: list[dict]) -> str | None:
 
     if oldest is None:
         return None
-    return f"since {_human_age(oldest.isoformat().replace("+00:00", "Z"))}"
+    return f"since {_human_age(oldest.isoformat().replace('+00:00', 'Z'))}"
 
 
 def _pod_is_healthy(pod: dict) -> bool:

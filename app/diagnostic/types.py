@@ -50,6 +50,18 @@ CauseId = Literal[
     "volume_mount_failed",
     "pod_unschedulable",
     "route_missing",
+    "route_not_admitted",
+    "port_mismatch",
+    # PD track — platform / medium (Tier-2); scored only when platform snapshot present
+    "rollout_stuck",
+    "resource_quota_exceeded",
+    "network_policy_blocked",
+    "pdb_blocks_disruption",
+    "pvc_pending",
+    "secret_key_missing",
+    "route_tls_misconfigured",
+    "service_account_forbidden",
+    "image_pull_secret_missing",
 ]
 
 DiagnosisStatus = Literal[
@@ -80,6 +92,8 @@ class PodInfo(BaseModel):
     phase: str | None = None
     ready: bool | None = None
     symptoms: list[str] = Field(default_factory=list)
+    last_exit_code: int | None = None
+    last_termination_reason: str | None = None
 
 
 class EventInfo(BaseModel):
@@ -87,6 +101,42 @@ class EventInfo(BaseModel):
     message: str = ""
     involved_name: str = ""
     type: str = ""
+
+
+class PlatformRollout(BaseModel):
+    """Workload rollout signals for platform diagnosis (PD0)."""
+
+    kind: str | None = None
+    desired: int = 0
+    ready: int = 0
+    updated: int = 0
+    available: int = 0
+    detail: str | None = None
+    stuck: bool = False
+
+
+class PlatformSnapshot(BaseModel):
+    """Platform-layer signals attached to an investigation snapshot (PD0).
+
+    Populated at scan time from enrichment or direct API reads. When absent the
+    engine behaves exactly like Tier-1-only diagnosis.
+    """
+
+    rollout: PlatformRollout | None = None
+    quota_exceeded: bool = False
+    quota_detail: str | None = None
+    network_policy_count: int = 0
+    network_policy_isolated: bool = False
+    pdb_present: bool = False
+    pdb_detail: str | None = None
+    pvc_pending: list[str] = Field(default_factory=list)
+    secret_key_missing: bool = False
+    route_tls_insecure: bool = False
+    route_tls_detail: str | None = None
+    service_account_rbac_denied: bool = False
+    service_account_no_bindings: bool = False
+    scheduling_headroom_low: bool = False
+    image_pull_secret_missing: bool = False
 
 
 class EvidenceFact(BaseModel):
@@ -117,6 +167,7 @@ class InvestigationSnapshot(BaseModel):
     pods: list[PodInfo] = Field(default_factory=list)
     events: list[EventInfo] = Field(default_factory=list)
     resources: dict[str, Any] = Field(default_factory=dict)
+    platform: PlatformSnapshot | None = None
     evidence_refs: list[str] = Field(default_factory=list)
     # Expected cause for golden fixtures only (ignored by live diagnose later)
     expected_root_cause: CauseId | None = None

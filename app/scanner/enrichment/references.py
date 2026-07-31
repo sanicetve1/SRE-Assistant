@@ -72,9 +72,10 @@ def _collect_from_volume(vol: dict, cms: set[str], secrets: set[str], pvcs: set[
 
 
 def referenced_names(pods: list[dict]) -> dict[str, set[str]]:
-    """Return ``{"configmaps": set, "secrets": set, "pvcs": set}`` for the pods."""
+    """Return ``{"configmaps", "secrets", "pvcs", "pull_secrets"}`` for the pods."""
     cms: set[str] = set()
     secrets: set[str] = set()
+    pull_secrets: set[str] = set()
     pvcs: set[str] = set()
 
     for pod in pods or []:
@@ -84,7 +85,9 @@ def referenced_names(pods: list[dict]) -> dict[str, set[str]]:
         for vol in spec.get("volumes", []) or []:
             _collect_from_volume(vol, cms, secrets, pvcs)
         for ips in _get(spec, "imagePullSecrets", "image_pull_secrets", default=[]) or []:
-            if ips.get("name"):
-                secrets.add(ips["name"])
+            name = ips.get("name")
+            if name:
+                secrets.add(name)
+                pull_secrets.add(name)
 
-    return {"configmaps": cms, "secrets": secrets, "pvcs": pvcs}
+    return {"configmaps": cms, "secrets": secrets, "pvcs": pvcs, "pull_secrets": pull_secrets}

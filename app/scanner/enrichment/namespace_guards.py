@@ -12,12 +12,54 @@ from typing import Any
 from app.schemas.app_resources import (
     AccessState,
     EventEntry,
+    LimitRangeDefaults,
     NodeCondition,
+    QuotaMetric,
     ResourceGroup,
     ResourceRef,
 )
+from app.scanner.enrichment.usage import compute_pct, parse_cpu_millicores, parse_mem_bytes
 
 _PRESSURE = {"MemoryPressure", "DiskPressure", "PIDPressure", "NetworkUnavailable"}
+
+# Preferred display order for quota hard keys; remaining keys follow alphabetically.
+_QUOTA_KEY_ORDER = (
+    "requests.cpu",
+    "requests.memory",
+    "limits.cpu",
+    "limits.memory",
+    "pods",
+    "requests.storage",
+    "persistentvolumeclaims",
+    "requests.ephemeral-storage",
+    "limits.ephemeral-storage",
+)
+
+_QUOTA_LABELS: dict[str, str] = {
+    "requests.cpu": "CPU requests",
+    "requests.memory": "Memory requests",
+    "limits.cpu": "CPU limits",
+    "limits.memory": "Memory limits",
+    "pods": "Pods",
+    "requests.storage": "Storage requests",
+    "persistentvolumeclaims": "PVCs",
+    "requests.ephemeral-storage": "Ephemeral storage requests",
+    "limits.ephemeral-storage": "Ephemeral storage limits",
+    "count/pods": "Pods",
+    "count/services": "Services",
+    "count/secrets": "Secrets",
+    "count/configmaps": "ConfigMaps",
+}
+
+_QUOTA_DETAIL_SHORT: dict[str, str] = {
+    "requests.cpu": "CPU req",
+    "requests.memory": "Mem req",
+    "limits.cpu": "CPU lim",
+    "limits.memory": "Mem lim",
+    "pods": "Pods",
+    "requests.storage": "Storage",
+    "persistentvolumeclaims": "PVCs",
+}
 
 
 def _get(d: Any, *keys: str, default: Any = None) -> Any:
@@ -34,25 +76,140 @@ def _name(obj: dict) -> str:
     return (obj.get("metadata", {}) or {}).get("name", "") or ""
 
 
-def _quota_detail(quota: dict) -> str | None:
+def _quota_label(key: str) -> str:
+    if key in _QUOTA_LABELS:
+        return _QUOTA_LABELS[key]
+    # count/deployments.apps → Deployments
+    if key.startswith("count/"):
+        rest = key[6:]
+        kind = rest.split(".", 1)[0]
+        return kind.replace("-", " ").title()
+    return key.replace(".", " ").replace("_", " ").title()
+
+
+def _quota_short(key: str) -> str:
+    return _QUOTA_DETAIL_SHORT.get(key, _quota_label(key))
+
+
+def _quota_pct(key: str, used: str | None, hard: str) -> float | None:
+    if used is None:
+        return None
+    kl = key.lower()
+    if "cpu" in kl:
+        return compute_pct(parse_cpu_millicores(used), parse_cpu_millicores(hard))
+    if any(t in kl for t in ("memory", "storage", "ephemeral")):
+        return compute_pct(parse_mem_bytes(used), parse_mem_bytes(hard))
+    try:
+        u = float(str(used).strip())
+        h = float(str(hard).strip())
+    except ValueError:
+        return None
+    return compute_pct(u, h)
+
+
+def _ordered_hard_keys(hard: dict) -> list[str]:
+    keys = [k for k in _QUOTA_KEY_ORDER if k in hard]
+    extras = sorted(k for k in hard if k not in _QUOTA_KEY_ORDER)
+    return keys + extras
+
+
+def _quota_metrics(quota: dict) -> list[QuotaMetric]:
     status = quota.get("status", {}) or {}
     hard = status.get("hard") or (quota.get("spec", {}) or {}).get("hard") or {}
     used = status.get("used") or {}
-    keys = ["requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "pods"]
-    parts = []
-    for k in keys:
-        if k in hard:
-            u = used.get(k)
-            parts.append(f"{k}={u}/{hard[k]}" if u is not None else f"{k}={hard[k]}")
-        if len(parts) >= 3:
-            break
+    if not isinstance(hard, dict) or not hard:
+        return []
+    out: list[QuotaMetric] = []
+    for key in _ordered_hard_keys(hard):
+        h = hard.get(key)
+        if h is None:
+            continue
+        h_str = str(h)
+        u_raw = used.get(key) if isinstance(used, dict) else None
+        u_str = str(u_raw) if u_raw is not None else None
+        out.append(
+            QuotaMetric(
+                key=key,
+                label=_quota_label(key),
+                used=u_str,
+                hard=h_str,
+                pct=_quota_pct(key, u_str, h_str),
+            )
+        )
+    return out
+
+
+def _quota_detail(quota: dict) -> str | None:
+    """Humanized chip detail for app cards (keeps used/hard, drops raw API keys)."""
+    metrics = _quota_metrics(quota)
+    if not metrics:
+        return None
+    parts: list[str] = []
+    for m in metrics[:4]:
+        short = _quota_short(m.key)
+        if m.used is not None:
+            parts.append(f"{short} {m.used}/{m.hard}")
+        else:
+            parts.append(f"{short} {m.hard}")
     return " · ".join(parts) if parts else None
 
 
-def _limitrange_detail(lr: dict) -> str | None:
+def _cpu_mem_pair(res: dict | None) -> tuple[str | None, str | None]:
+    if not isinstance(res, dict):
+        return None, None
+    cpu = res.get("cpu")
+    mem = res.get("memory")
+    return (str(cpu) if cpu is not None else None, str(mem) if mem is not None else None)
+
+
+def _limitrange_defaults(lr: dict) -> list[LimitRangeDefaults]:
     limits = (lr.get("spec", {}) or {}).get("limits", []) or []
-    types = [l.get("type") for l in limits if l.get("type")]
-    return ", ".join(types) if types else None
+    out: list[LimitRangeDefaults] = []
+    for entry in limits:
+        if not isinstance(entry, dict):
+            continue
+        typ = str(entry.get("type") or "Unknown")
+        req_cpu, req_mem = _cpu_mem_pair(
+            entry.get("defaultRequest") or entry.get("default_request")
+        )
+        lim_cpu, lim_mem = _cpu_mem_pair(entry.get("default"))
+        min_cpu, min_mem = _cpu_mem_pair(entry.get("min"))
+        max_cpu, max_mem = _cpu_mem_pair(entry.get("max"))
+        out.append(
+            LimitRangeDefaults(
+                type=typ,
+                request_cpu=req_cpu,
+                request_memory=req_mem,
+                limit_cpu=lim_cpu,
+                limit_memory=lim_mem,
+                min_cpu=min_cpu,
+                min_memory=min_mem,
+                max_cpu=max_cpu,
+                max_memory=max_mem,
+            )
+        )
+    return out
+
+
+def _limitrange_detail(lr: dict) -> str | None:
+    defaults = _limitrange_defaults(lr)
+    if not defaults:
+        return None
+    parts: list[str] = []
+    for d in defaults:
+        chunks = [d.type]
+        if d.request_cpu or d.request_memory:
+            chunks.append(f"req {d.request_cpu or '?'}/{d.request_memory or '?'}")
+        if d.limit_cpu or d.limit_memory:
+            chunks.append(f"lim {d.limit_cpu or '?'}/{d.limit_memory or '?'}")
+        if d.min_cpu or d.min_memory:
+            chunks.append(f"min {d.min_cpu or '?'}/{d.min_memory or '?'}")
+        if d.max_cpu or d.max_memory:
+            chunks.append(f"max {d.max_cpu or '?'}/{d.max_memory or '?'}")
+        if len(chunks) == 1:
+            chunks.append("no defaults")
+        parts.append(" · ".join(chunks))
+    return "; ".join(parts) if parts else None
 
 
 def _group_all(kind: str, read: tuple[AccessState, Any, str | None] | None, detail_fn) -> ResourceGroup:
@@ -70,11 +227,47 @@ def _group_all(kind: str, read: tuple[AccessState, Any, str | None] | None, deta
 
 
 def build_quota_group(read: tuple[AccessState, Any, str | None] | None) -> ResourceGroup:
-    return _group_all("ResourceQuota", read, _quota_detail)
+    if read is None:
+        return ResourceGroup(kind="ResourceQuota", state="unavailable", note="not supported by client")
+    state, data, note = read
+    if state != "ok":
+        return ResourceGroup(kind="ResourceQuota", state=state, note=note)
+    items: list[ResourceRef] = []
+    for obj in data or []:
+        items.append(
+            ResourceRef(
+                kind="ResourceQuota",
+                name=_name(obj),
+                detail=_quota_detail(obj),
+                metrics=_quota_metrics(obj),
+            )
+        )
+    if not items:
+        return ResourceGroup(kind="ResourceQuota", state="not_used")
+    items.sort(key=lambda r: r.name)
+    return ResourceGroup(kind="ResourceQuota", state="ok", items=items)
 
 
 def build_limitrange_group(read: tuple[AccessState, Any, str | None] | None) -> ResourceGroup:
-    return _group_all("LimitRange", read, _limitrange_detail)
+    if read is None:
+        return ResourceGroup(kind="LimitRange", state="unavailable", note="not supported by client")
+    state, data, note = read
+    if state != "ok":
+        return ResourceGroup(kind="LimitRange", state=state, note=note)
+    items: list[ResourceRef] = []
+    for obj in data or []:
+        items.append(
+            ResourceRef(
+                kind="LimitRange",
+                name=_name(obj),
+                detail=_limitrange_detail(obj),
+                limit_defaults=_limitrange_defaults(obj),
+            )
+        )
+    if not items:
+        return ResourceGroup(kind="LimitRange", state="not_used")
+    items.sort(key=lambda r: r.name)
+    return ResourceGroup(kind="LimitRange", state="ok", items=items)
 
 
 def _node_names_for_pods(matched_pods: list[dict]) -> list[str]:

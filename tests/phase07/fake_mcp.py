@@ -218,13 +218,6 @@ class FakeMCPClient:
             if ns == "sanicetve1-dev":
                 return json.dumps(HEALTHY_POD_LIST)
             return json.dumps(POD_LIST)
-        if name == "resources_list":
-            if arguments.get("kind") == "Pod":
-                ns = arguments.get("namespace")
-                if ns == "sanicetve1-dev":
-                    return json.dumps(HEALTHY_POD_LIST)
-                return json.dumps(POD_LIST)
-            return json.dumps({"items": []})
         if name == "pods_get":
             if arguments.get("name") == "payment-service-xyz":
                 return json.dumps(PAYMENT_POD)
@@ -232,7 +225,53 @@ class FakeMCPClient:
         if name == "events_list":
             return json.dumps(EVENT_LIST)
         if name == "pods_log":
-            return "fake log line: CrashLoopBackOff back-off"
+            return "fake log line: CrashLoopBackOff back-off\nError: connection refused to db:5432"
+        if name == "resources_get":
+            kind = arguments.get("kind")
+            nm = arguments.get("name") or "unknown"
+            ns = arguments.get("namespace") or "default"
+            if kind == "Service":
+                return json.dumps(
+                    {
+                        "apiVersion": "v1",
+                        "kind": "Service",
+                        "metadata": {"name": nm, "namespace": ns},
+                        "spec": {"selector": {"app": "wrong-label"}},
+                    }
+                )
+            if kind == "Deployment":
+                return json.dumps(
+                    {
+                        "apiVersion": "apps/v1",
+                        "kind": "Deployment",
+                        "metadata": {"name": nm, "namespace": ns},
+                        "spec": {
+                            "template": {
+                                "spec": {
+                                    "containers": [
+                                        {"name": "app", "image": "quay.io/demo/missing:bad"}
+                                    ]
+                                }
+                            }
+                        },
+                    }
+                )
+            if kind == "Endpoints":
+                return json.dumps(
+                    {
+                        "apiVersion": "v1",
+                        "kind": "Endpoints",
+                        "metadata": {"name": nm, "namespace": ns},
+                        "subsets": [],
+                    }
+                )
+            return json.dumps(
+                {
+                    "apiVersion": arguments.get("apiVersion") or "v1",
+                    "kind": kind or "Unknown",
+                    "metadata": {"name": nm, "namespace": ns},
+                }
+            )
         if name == "resources_list":
             if arguments.get("kind") == "Pod":
                 ns = arguments.get("namespace")
@@ -245,7 +284,7 @@ class FakeMCPClient:
                     "kind": "List",
                     "items": [
                         {
-                            "kind": "Deployment",
+                            "kind": arguments.get("kind") or "Deployment",
                             "metadata": {
                                 "name": "redis",
                                 "namespace": arguments.get("namespace") or "app-backend",

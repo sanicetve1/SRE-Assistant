@@ -86,6 +86,37 @@ class OCPClient:
         except ApiException as exc:
             raise _map_api_exception(exc) from exc
 
+    def get_pod(self, namespace: str, name: str) -> dict[str, Any]:
+        try:
+            return _obj_to_dict(self._core.read_namespaced_pod(name=name, namespace=namespace))
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def read_pod_logs(
+        self,
+        namespace: str,
+        pod_name: str,
+        *,
+        container: str | None = None,
+        tail_lines: int = 50,
+        previous: bool = False,
+    ) -> str:
+        """Read recent pod logs for startup triage."""
+        try:
+            raw = self._core.read_namespaced_pod_log(
+                name=pod_name,
+                namespace=namespace,
+                container=container,
+                tail_lines=tail_lines,
+                timestamps=False,
+                previous=previous,
+            )
+            if isinstance(raw, (bytes, bytearray)):
+                return raw.decode("utf-8", errors="replace")
+            return str(raw or "")
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
     def list_services(self, namespace: str) -> list[dict[str, Any]]:
         try:
             result = self._core.list_namespaced_service(namespace=namespace)
@@ -181,6 +212,32 @@ class OCPClient:
                 namespace=namespace
             )
             return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def scale_workload(
+        self, namespace: str, kind: str, name: str, replicas: int
+    ) -> None:
+        """E7 — patch Deployment/StatefulSet scale (allowlisted approve-execute)."""
+        body = {"spec": {"replicas": int(replicas)}}
+        try:
+            if kind == "StatefulSet":
+                self._apps.patch_namespaced_stateful_set_scale(
+                    name, namespace, {"spec": {"replicas": int(replicas)}}
+                )
+            else:
+                self._apps.patch_namespaced_deployment_scale(
+                    name, namespace, {"spec": {"replicas": int(replicas)}}
+                )
+        except Exception:
+            if kind == "StatefulSet":
+                self._apps.patch_namespaced_stateful_set(name, namespace, body)
+            else:
+                self._apps.patch_namespaced_deployment(name, namespace, body)
+
+    def delete_pod(self, namespace: str, name: str) -> None:
+        try:
+            self._core.delete_namespaced_pod(name=name, namespace=namespace)
         except ApiException as exc:
             raise _map_api_exception(exc) from exc
 

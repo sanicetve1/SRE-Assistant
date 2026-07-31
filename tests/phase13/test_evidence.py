@@ -47,6 +47,53 @@ def test_pod_hop_evidence_includes_failure_details(ocp_env):
     assert "CreateContainerConfigError" in values
 
 
+def test_pass_route_and_service_include_checklist(ocp_env):
+    """Pass hops attach Host/TLS/Target and Selector/Ports evidence."""
+    client = FakeClusterClient(
+        routes=[FLOW_HEALTHY_ROUTE],
+        services=[FLOW_HEALTHY_SERVICE],
+        endpoints=[FLOW_HEALTHY_ENDPOINTS],
+        pods=FLOW_HEALTHY_PODS,
+    )
+    report = AppFlowScanner(client).run()
+    app_report = next(a for a in report.apps if a.app == "flow-healthy")
+
+    route_hop = _hop(app_report, "route")
+    assert route_hop.status == "pass"
+    route_labels = {item.label for item in route_hop.evidence}
+    assert {"Host", "Admitted", "TLS", "Target"} <= route_labels
+    assert route_hop.commands == []  # remediation only on fail/warn
+
+    service_hop = _hop(app_report, "service")
+    assert service_hop.status == "pass"
+    svc_labels = {item.label for item in service_hop.evidence}
+    assert {"Type", "Ports", "Selector"} <= svc_labels
+    assert service_hop.commands == []
+
+    endpoints_hop = _hop(app_report, "endpoints")
+    assert endpoints_hop.status == "pass"
+    assert endpoints_hop.evidence
+
+
+def test_failing_app_pass_hops_still_have_evidence(ocp_env):
+    """On a broken app, Route/Service pass hops still expose checklist facts."""
+    client = FakeClusterClient(
+        routes=[FLOW_BROKEN_ROUTE],
+        services=[FLOW_BROKEN_SERVICE],
+        pods=FLOW_BROKEN_PODS,
+        events=[FLOW_BROKEN_EVENT],
+    )
+    report = AppFlowScanner(client).run()
+    app_report = next(a for a in report.apps if a.app == "flow-broken")
+    route_hop = _hop(app_report, "route")
+    assert route_hop.status == "pass"
+    assert any(i.label == "Host" for i in route_hop.evidence)
+    assert any(i.label == "Target" for i in route_hop.evidence)
+    service_hop = _hop(app_report, "service")
+    assert service_hop.status == "pass"
+    assert any(i.label == "Selector" for i in service_hop.evidence)
+
+
 def test_event_evidence_on_failing_hop(ocp_env):
     client = FakeClusterClient(
         routes=[FLOW_BROKEN_ROUTE],

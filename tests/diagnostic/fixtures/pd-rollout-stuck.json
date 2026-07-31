@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "namespace": "team-a",
+  "app": "web",
+  "expected_root_cause": "rollout_stuck",
+  "hops": [
+    {"hop": "route", "status": "ok", "detail": "Route exists"},
+    {"hop": "service", "status": "ok", "detail": "Service exists"},
+    {"hop": "endpoints", "status": "warn", "detail": "1 ready, 1 not ready"},
+    {"hop": "workload", "status": "warn", "detail": "Rollout in progress"},
+    {"hop": "pods", "status": "ok", "detail": "Pods Running"},
+    {"hop": "container", "status": "ok", "detail": "Containers ready"}
+  ],
+  "workload": {
+    "kind": "Deployment",
+    "name": "web",
+    "desired": 2,
+    "ready": 1
+  },
+  "pods": [
+    {"name": "web-old", "phase": "Running", "ready": true, "symptoms": []},
+    {"name": "web-new", "phase": "Running", "ready": true, "symptoms": []}
+  ],
+  "events": [],
+  "platform": {
+    "rollout": {
+      "kind": "Deployment",
+      "desired": 2,
+      "ready": 1,
+      "updated": 1,
+      "available": 1,
+      "detail": "rollout in progress (1/2 updated)",
+      "stuck": true
+    }
+  },
+  "evidence_refs": ["fixture:pd-rollout-stuck"]
+}

@@ -34,6 +34,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app import config as app_config
+from app.agentic_diag import agentic_diag_manager
 from app.agent.graph import build_graph, graph_mode
 from app.agent.orchestrator import run_turn
 from app.agent.session_store import SqliteSessionStore
@@ -64,20 +65,38 @@ async def lifespan(_app: FastAPI):
         logger.warning("startup: cluster not reachable — %s", status.message)
 
     scan_task: asyncio.Task | None = None
-    interval = app_config.DASHBOARD_SCAN_INTERVAL_SEC
-    if interval and interval > 0:
-        scan_task = asyncio.create_task(_scheduled_scan_loop(interval))
-        logger.info("startup: dashboard scheduled scan every %ss", interval)
+    runtime_started = False
+    if getattr(app_config, "ENABLE_CACHE_FIRST_RUNTIME", False):
+        from app.runtime.scheduler import namespace_scheduler
+
+        await namespace_scheduler.start()
+        runtime_started = True
+        logger.info(
+            "startup: cache-first runtime scheduler enabled (interval=%ss)",
+            getattr(app_config, "DASHBOARD_SCAN_INTERVAL_SEC", 0)
+            or getattr(app_config, "RUNTIME_SCAN_INTERVAL_SEC", 30),
+        )
+    else:
+        interval = app_config.DASHBOARD_SCAN_INTERVAL_SEC
+        if interval and interval > 0:
+            scan_task = asyncio.create_task(_scheduled_scan_loop(interval))
+            logger.info("startup: dashboard scheduled scan every %ss", interval)
+    await agentic_diag_manager.start()
 
     try:
         yield
     finally:
+        if runtime_started:
+            from app.runtime.scheduler import namespace_scheduler
+
+            await namespace_scheduler.stop()
         if scan_task is not None:
             scan_task.cancel()
             try:
                 await scan_task
             except (asyncio.CancelledError, Exception):
                 pass
+        await agentic_diag_manager.stop()
 
 
 async def _scheduled_scan_loop(interval: int) -> None:
@@ -138,7 +157,10 @@ class TestRequest(BaseModel):
 
 @app.get("/")
 async def index():
-    return FileResponse(_STATIC_DIR / "index.html")
+    return FileResponse(
+        _STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-cache, must-revalidate"},
+    )
 
 
 @app.get("/api/info")
@@ -178,27 +200,126 @@ async def app_flows_report(
     filter: str | None = Query(default="all", alias="filter"),
     probe: bool | None = Query(default=None),
     refresh: bool = Query(default=False),
+    view: str | None = Query(default="full", description="full | summary"),
 ):
     app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+    view_mode = view if view in {"full", "summary"} else "full"
 
     def _scan() -> dict:
         return AppFlowScanner().run(
             namespace_filter=namespace,
             app_filter=app_filter,
             probe_routes=probe if probe is not None else None,
+            light=(view_mode == "summary"),
         ).model_dump()
 
-    from app.scanner import app_flows_cache
+    from app.runtime.scheduler import namespace_scheduler
+    from app.runtime.service import get_flows_report
+    from app.scanner.app_flows_summary import project_summary_report
 
-    return await asyncio.to_thread(
-        app_flows_cache.get_report,
+    report = await asyncio.to_thread(
+        get_flows_report,
         _scan,
         namespace=namespace,
         app_filter=app_filter,
         probe=probe,
-        ttl_sec=app_config.DASHBOARD_SCAN_INTERVAL_SEC,
         refresh=refresh,
+        variant="summary" if view_mode == "summary" else "full",
+        enqueue_refresh=namespace_scheduler.enqueue_refresh,
     )
+    await agentic_diag_manager.enqueue_from_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+    applied = await agentic_diag_manager.apply_to_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+    if view_mode == "summary":
+        return project_summary_report(applied)
+    return applied
+
+
+@app.get("/api/apps/flows/app")
+async def app_flows_one_app(
+    app: str = Query(..., min_length=1),
+    namespace: str | None = Query(default=None),
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    """Return one full AppFlowReport from cache, or scan that app if missing."""
+    app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+
+    from app.scanner import app_flows_cache
+
+    def _find(report: dict | None) -> dict | None:
+        if not report:
+            return None
+        for item in report.get("apps") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("app") != app:
+                continue
+            if namespace is not None and item.get("namespace") != namespace:
+                continue
+            return item
+        return None
+
+    cached = app_flows_cache.peek(namespace, app_filter, probe, variant="full")
+    app_report = _find(cached)
+    # Summary-cache rows may omit enrichment for healthy apps; still usable if hops exist.
+    if app_report is None:
+        app_report = _find(
+            app_flows_cache.peek(namespace, app_filter, probe, variant="summary")
+        )
+
+    if app_report is not None and isinstance(app_report.get("hops"), list):
+        needs_full = (
+            app_report.get("overall_status") in {"fail", "warn"}
+            and app_report.get("enrichment") is None
+            and getattr(app_config, "APP_CARD_ENRICHMENT", False)
+        )
+        if not needs_full:
+            wrapped = {
+                "apps": [app_report],
+                "generated_at": (cached or {}).get("generated_at")
+                if cached
+                else None,
+            }
+            applied = await agentic_diag_manager.apply_to_report(
+                wrapped, namespace=namespace, app_filter=app_filter, probe=probe
+            )
+            return _find(applied) or app_report
+
+    def _scan_one() -> dict:
+        return AppFlowScanner().run(
+            namespace_filter=namespace,
+            app_filter="all",
+            probe_routes=probe if probe is not None else None,
+            app_name_filter=app,
+            light=False,
+        ).model_dump()
+
+    scanned = await asyncio.to_thread(_scan_one)
+    app_report = _find(scanned)
+    if not app_report:
+        return JSONResponse(
+            {"error": f"app '{app}' not found in namespace '{namespace or '(all)'}'"},
+            status_code=404,
+        )
+
+    await asyncio.to_thread(
+        app_flows_cache.merge_app_report,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        app_report=app_report,
+        generated_at=scanned.get("generated_at") or "",
+        variant="full",
+    )
+    wrapped = {"apps": [app_report], "generated_at": scanned.get("generated_at")}
+    applied = await agentic_diag_manager.apply_to_report(
+        wrapped, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+    return _find(applied) or app_report
 
 
 @app.post("/api/apps/scan")
@@ -218,15 +339,234 @@ async def app_flows_scan(
         ).model_dump()
 
     from app.scanner import app_flows_cache
+    from app.runtime.service import effective_scan_interval_sec, cache_first_enabled
 
-    return await asyncio.to_thread(
+    ttl = (
+        effective_scan_interval_sec()
+        if cache_first_enabled()
+        else app_config.DASHBOARD_SCAN_INTERVAL_SEC
+    )
+    report = await asyncio.to_thread(
+        app_flows_cache.get_report,
+        _scan,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        ttl_sec=ttl,
+        refresh=True,
+    )
+    await agentic_diag_manager.enqueue_from_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+    return await agentic_diag_manager.apply_to_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+
+
+@app.post("/api/apps/scan/app")
+async def app_flows_scan_one_app(
+    app: str = Query(..., min_length=1),
+    namespace: str | None = Query(default=None),
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    """Manual app-level refresh — rescan one app and merge into cached snapshot."""
+    app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+
+    def _scan_one() -> dict:
+        report = AppFlowScanner().run(
+            namespace_filter=namespace,
+            app_filter="all",
+            probe_routes=probe if probe is not None else None,
+            app_name_filter=app,
+        ).model_dump()
+        target_ns = namespace
+        for item in report.get("apps") or []:
+            if item.get("app") == app and (target_ns is None or item.get("namespace") == target_ns):
+                return {"generated_at": report.get("generated_at"), "app_report": item}
+        return {"generated_at": report.get("generated_at"), "app_report": None}
+
+    from app.scanner import app_flows_cache
+
+    one = await asyncio.to_thread(_scan_one)
+    app_report = one.get("app_report")
+    if not app_report:
+        return JSONResponse(
+            {"error": f"app '{app}' not found in namespace '{namespace or '(all)'}'"},
+            status_code=404,
+        )
+
+    merged = await asyncio.to_thread(
+        app_flows_cache.merge_app_report,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        app_report=app_report,
+        generated_at=one.get("generated_at") or "",
+    )
+    if merged is not None:
+        await agentic_diag_manager.enqueue_from_report(
+            merged, namespace=namespace, app_filter=app_filter, probe=probe
+        )
+        return await agentic_diag_manager.apply_to_report(
+            merged, namespace=namespace, app_filter=app_filter, probe=probe
+        )
+
+    # No existing cache entry: create a fresh full snapshot for this key.
+    def _scan_full() -> dict:
+        return AppFlowScanner().run(
+            namespace_filter=namespace,
+            app_filter=app_filter,
+            probe_routes=probe if probe is not None else None,
+        ).model_dump()
+
+    report = await asyncio.to_thread(
+        app_flows_cache.get_report,
+        _scan_full,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        ttl_sec=app_config.DASHBOARD_SCAN_INTERVAL_SEC,
+        refresh=True,
+    )
+    await agentic_diag_manager.enqueue_from_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+    return await agentic_diag_manager.apply_to_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+
+
+@app.post("/api/apps/agentic/run")
+async def app_agentic_run(
+    app: str = Query(..., min_length=1),
+    namespace: str | None = Query(default=None),
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    """Manual trigger for app-level agentic deep analysis."""
+    app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+
+    def _scan() -> dict:
+        return AppFlowScanner().run(
+            namespace_filter=namespace,
+            app_filter=app_filter,
+            probe_routes=probe if probe is not None else None,
+        ).model_dump()
+
+    from app.scanner import app_flows_cache
+
+    report = await asyncio.to_thread(
         app_flows_cache.get_report,
         _scan,
         namespace=namespace,
         app_filter=app_filter,
         probe=probe,
         ttl_sec=app_config.DASHBOARD_SCAN_INTERVAL_SEC,
-        refresh=True,
+        refresh=False,
+    )
+    queued = await agentic_diag_manager.enqueue_app(
+        report,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        app_name=app,
+    )
+    if not queued:
+        return JSONResponse({"error": "app not eligible for agentic run"}, status_code=400)
+    return await agentic_diag_manager.apply_to_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+
+
+@app.post("/api/apps/agentic/approval")
+async def app_agentic_approval(
+    job_id: str = Query(..., min_length=1),
+    decision: str = Query(..., pattern="^(approve|reject)$"),
+):
+    ok = await agentic_diag_manager.apply_approval(job_id, decision)
+    if not ok:
+        return JSONResponse({"error": "job not found or not awaiting approval"}, status_code=404)
+    return {"ok": True, "job_id": job_id, "decision": decision}
+
+
+@app.get("/api/runtime")
+async def runtime_status():
+    """Production Runtime Lite metrics and worker status."""
+    from app.runtime.service import runtime_service
+
+    return runtime_service.status()
+
+
+@app.post("/api/runtime/refresh")
+async def runtime_refresh_all(
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    """Force refresh of all watched namespaces (or one global scan)."""
+    app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+    namespaces = list(getattr(app_config, "WATCH_NAMESPACES", []) or [])
+    from app.runtime.service import runtime_service
+
+    if not namespaces:
+        report = await asyncio.to_thread(
+            runtime_service.scan_and_store,
+            namespace=None,
+            app_filter=app_filter,
+            probe=probe,
+            light=False,
+        )
+        return {"ok": True, "namespaces": ["_all"], "apps": len(report.get("apps") or [])}
+
+    results = []
+    for ns in namespaces:
+        report = await asyncio.to_thread(
+            runtime_service.scan_and_store,
+            namespace=ns,
+            app_filter=app_filter,
+            probe=probe,
+            light=False,
+        )
+        results.append({"namespace": ns, "apps": len(report.get("apps") or [])})
+    return {"ok": True, "namespaces": results}
+
+
+@app.post("/api/runtime/refresh/{namespace}")
+async def runtime_refresh_namespace(
+    namespace: str,
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    app_filter = filter if filter in {"all", "failing", "routes", "demo"} else "all"
+    from app.runtime.service import runtime_service
+
+    report = await asyncio.to_thread(
+        runtime_service.scan_and_store,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        light=False,
+    )
+    await agentic_diag_manager.enqueue_from_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+    applied = await agentic_diag_manager.apply_to_report(
+        report, namespace=namespace, app_filter=app_filter, probe=probe
+    )
+    return applied
+
+
+@app.post("/api/runtime/refresh/{namespace}/{application}")
+async def runtime_refresh_app(
+    namespace: str,
+    application: str,
+    filter: str | None = Query(default="all", alias="filter"),
+    probe: bool | None = Query(default=None),
+):
+    """Refresh one application and merge into the namespace cache."""
+    # Reuse existing scan/app semantics.
+    return await app_flows_scan_one_app(
+        app=application, namespace=namespace, filter=filter, probe=probe
     )
 
 
@@ -240,6 +580,16 @@ async def health_summary():
         "summary": report.summary.model_dump(),
         "worst_status": _worst_status(report),
     }
+
+
+@app.get("/api/apps/agentic/metrics")
+async def agentic_metrics():
+    return agentic_diag_manager.metrics()
+
+
+@app.get("/api/apps/agentic/audits")
+async def agentic_audits(limit: int = Query(default=50, ge=1, le=500)):
+    return {"items": agentic_diag_manager.read_audits(limit=limit)}
 
 
 def _worst_status(report) -> str:

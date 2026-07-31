@@ -22,6 +22,7 @@ from tests.phase12.fake_cluster import (
 def ocp_env(monkeypatch):
     monkeypatch.setattr("app.config.WATCH_NAMESPACES", [NS])
     monkeypatch.setattr("app.config.CONNECTION_MODE", "external")
+    monkeypatch.setattr("app.config.DASHBOARD_PROBE_ROUTES", False)
 
 
 def _hop_by_id(report, hop_id: str):

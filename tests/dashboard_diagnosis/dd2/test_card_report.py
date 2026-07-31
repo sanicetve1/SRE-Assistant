@@ -1,8 +1,4 @@
-"""Phase DD2 — card report rendering (TC-DD2-*).
-
-Frontend is primarily validated via the UI checkpoint + served-HTML markers.
-Skeleton stubs kept for the marker/import checks added when DD2 lands.
-"""
+"""Phase DD2 — SRE card verdict/actions rendering (TC-DD2-*)."""
 
 from __future__ import annotations
 
@@ -14,9 +10,12 @@ from app.web.server import app
 def test_served_html_contains_render_hooks():  # TC-DD2-08
     html = TestClient(app).get("/").text
     for marker in (
-        "renderCardDiagnosis",
-        "card-diagnosis",
-        "diag-plan",
-        "Remediation plan",
+        "renderVerdictStrip",
+        "renderActionsStrip",
+        "renderHopSummary",
+        "buildWhyBullets",
+        "card-section-label",
+        "Do next",
+        "Verdict",
     ):
         assert marker in html, f"missing render hook: {marker}"
