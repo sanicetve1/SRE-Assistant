@@ -14,6 +14,12 @@ services:
       MESSAGES_RECENT_MAX: "20"
       KUBECONFIG: /root/.kube/config
       CONNECTION_MODE: external
+      ELK_URL: ${ELK_URL:-}
+      ELK_USERNAME: ${ELK_USERNAME:-}
+      ELK_PASSWORD: ${ELK_PASSWORD:-}
+      ELK_VERIFY_SSL: ${ELK_VERIFY_SSL:-false}
+      ELK_INDEX_DEFAULT: ${ELK_INDEX_DEFAULT:-app-logs-*}
+      ELK_INDEX_ALLOWLIST: ${ELK_INDEX_ALLOWLIST:-app-logs-*}
       # TOOL_PROVIDERS, FACT_EXTRACTOR_PROFILE, MCP_SERVER_URL, WATCH_NAMESPACES
       # come from .env — switch to ocp-mcp for Phase 7
     ports:

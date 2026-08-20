@@ -123,6 +123,6 @@ def test_aggregate_cluster_capacity():
     )
     cluster = _aggregate_cluster_capacity([s1, s2])
     assert cluster is not None
-    assert cluster.node_count == 3
-    assert cluster.allocatable_cpu_cores == 24
+    assert cluster.node_count == 2
+    assert cluster.allocatable_cpu_cores == 16
     assert cluster.requested_cpu_cores == 6

@@ -65,7 +65,7 @@ def test_app_quota_share_skips_build_only():
 
 
 def test_html_app_quota_share_markers():
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     assert "renderAppQuotaShare" in html
     assert "quota_share" in html
     assert "This app" in html and "share of project quota" in html

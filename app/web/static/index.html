@@ -368,6 +368,26 @@
   }
   .hop-path-toggle:hover { text-decoration: underline; }
   .hop-summary-ok { font-size: 12px; color: var(--green); }
+  .sre-hero {
+    margin-top: 8px; padding: 10px 12px; border-radius: 8px;
+    background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  }
+  .sre-hero-row { margin-bottom: 8px; }
+  .sre-hero-row:last-child { margin-bottom: 0; }
+  .sre-label {
+    display: block; font-size: 10px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .45px; color: var(--muted); margin-bottom: 3px;
+  }
+  .sre-happened-text {
+    font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.35;
+    text-transform: capitalize;
+  }
+  .sre-happened-text .sre-detail {
+    font-weight: 500; text-transform: none; color: var(--muted); font-size: 12px;
+  }
+  .sre-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .sre-plan-hint { font-size: 11px; color: var(--accent); margin-top: 6px; }
+  .sre-proof { font-size: 11px; color: var(--muted); margin-top: 6px; }
   .details-drawer { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .details-drawer-head {
     display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer;
@@ -596,6 +616,28 @@
     background: var(--panel); border: 1px solid var(--border);
     border-left: 3px solid #7c6bc9;
   }
+  .ingress-platform-indicator {
+    margin-bottom: 12px; padding: 10px 14px; border-radius: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-left: 3px solid var(--ok, #3ecf8e);
+    font-size: 12px; line-height: 1.45;
+  }
+  .ingress-platform-indicator.degraded {
+    border-left-color: var(--rose);
+    background: #1a1216;
+  }
+  .ingress-platform-indicator.unknown,
+  .ingress-platform-indicator.unavailable {
+    border-left-color: var(--muted);
+  }
+  .ingress-platform-title { font-weight: 600; color: var(--text); }
+  .ingress-platform-meta { color: var(--muted); margin-top: 2px; }
+  .ingress-platform-finding { margin-top: 8px; color: var(--text); }
+  .ingress-platform-finding .ig-label {
+    font-size: 10px; text-transform: uppercase; letter-spacing: .4px;
+    color: var(--muted); margin-top: 6px;
+  }
+  .ingress-platform-finding ul { margin: 4px 0 0 16px; padding: 0; color: var(--muted); }
   .ns-platform-title {
     font-size: 11px; font-weight: 600; text-transform: uppercase;
     letter-spacing: .4px; color: var(--muted); margin-bottom: 8px;
@@ -824,6 +866,7 @@
         </div>
       </div>
       <div class="ns-platform-panel" id="nsPlatformPanel" style="display:none"></div>
+      <div id="ingressPlatformPanel" style="display:none"></div>
       <div id="nsRootCauseBanners" style="display:none"></div>
       <div class="summary-row" id="appSummaryRow"></div>
       <div class="app-grid" id="appGrid">
@@ -917,14 +960,12 @@ const $ = (id) => document.getElementById(id);
 // ---------- mode info ----------
 (async () => {
   try {
+    await ensureWatchNamespaces();
     const info = await (await fetch("/api/info")).json();
     if (info.dashboard_probe_routes) {
       probeRoutes = true;
       const probeEl = $("probeRoutes");
       if (probeEl) probeEl.checked = true;
-    }
-    if (info.watch_namespaces && info.watch_namespaces.length) {
-      initNamespaceSelector(info.watch_namespaces);
     }
     if (info.mode === "llm") {
       const ocp = info.providers && info.providers.includes("ocp-mcp");
@@ -964,6 +1005,9 @@ let appListView = (typeof localStorage !== "undefined" && localStorage.getItem("
 let probeRoutes = false;
 let watchNamespaces = [];
 let selectedNamespace = "";
+let watchNamespacesReady = false;
+let watchNamespacesInit = null;
+let namespaceSelectorInitialized = false;
 let dashboardLoadInFlight = false;
 let dashboardLoadSeq = 0;
 let dashboardHasData = false;
@@ -1075,6 +1119,13 @@ const nsSelectorEl = $("nsSelector");
 if (nsSelectorEl) {
   nsSelectorEl.addEventListener("change", (e) => {
     selectedNamespace = e.target.value || "";
+    window.__lastAppsReport = null;
+    window.__lastAppFlows = null;
+    const grid = $("appGrid");
+    if (grid) grid.innerHTML = '<div class="hint">Loading namespace…</div>';
+    const table = $("appCompactBody");
+    if (table) table.innerHTML = "";
+    dashboardHasData = false;
     loadDashboardData({ force: true });
   });
 }
@@ -1196,16 +1247,55 @@ function renderChangeContext(ctx) {
   if (ctx.workload_kind != null && ctx.replicas_desired != null) {
     parts.push(`${ctx.workload_kind} ${ctx.replicas_ready ?? 0}/${ctx.replicas_desired} ready`);
   }
-  if (ctx.image) parts.push(ctx.image.split("/").pop().split(":").pop());
+  if (ctx.image) {
+    let img = String(ctx.image).split("/").pop();
+    if (img.includes(":")) img = img.split(":").pop();
+    if (ctx.image_digest) {
+      const d = String(ctx.image_digest);
+      const short = d.startsWith("sha256:") ? d.slice(0, 19) : d.slice(0, 16);
+      parts.push(`${img}@${short}`);
+    } else {
+      parts.push(img);
+    }
+  } else if (ctx.image_digest) {
+    const d = String(ctx.image_digest);
+    parts.push(d.startsWith("sha256:") ? d.slice(0, 19) : d.slice(0, 16));
+  }
   if (ctx.image_changed && ctx.previous_image) {
     parts.push(`was ${String(ctx.previous_image).split("/").pop().split(":").pop()}`);
   }
   if (ctx.change_cause) parts.push(ctx.change_cause);
   if (ctx.gitops_source) parts.push(ctx.gitops_source);
+  if (ctx.rollout_revision != null) parts.push(`gen ${ctx.rollout_revision}`);
   if (ctx.last_rollout_at) parts.push(`rollout ${ctx.last_rollout_at}`);
   if (ctx.restarted_at) parts.push(`restarted ${ctx.restarted_at}`);
   if (ctx.failing_since) parts.push(ctx.failing_since);
   return parts.join(" · ");
+}
+
+/** Dedicated What-changed block for failing cards (SA1). */
+function renderWhatChanged(ctx, overallStatus) {
+  if (!ctx) return "";
+  if (overallStatus === "pass") return "";
+  const lines = Array.isArray(ctx.change_lines) ? ctx.change_lines.filter(Boolean) : [];
+  if (!lines.length && !(ctx.image_changed && ctx.previous_image) && !ctx.failing_since) {
+    return "";
+  }
+  const items = lines.length
+    ? lines
+    : [
+        ctx.image_changed && ctx.previous_image
+          ? `Image: was ${String(ctx.previous_image).split("/").pop()} → now ${String(ctx.image || "").split("/").pop()}`
+          : null,
+        ctx.failing_since ? `Failing ${ctx.failing_since}` : null,
+      ].filter(Boolean);
+  if (!items.length) return "";
+  let html = `<div class="card-section what-changed"><div class="card-section-label">What changed</div><ul class="why-list">`;
+  items.slice(0, 5).forEach((line) => {
+    html += `<li>${escapeHtml(String(line))}</li>`;
+  });
+  html += `</ul></div>`;
+  return html;
 }
 
 function hopLineText(hop) {
@@ -1254,6 +1344,7 @@ const CAUSE_EVIDENCE_PRIORITY = {
   secret_key_missing: ["hop:pods", "resource:Secret", "diagnosis"],
   traffic_http_error: ["hop:traffic", "hop:endpoints", "resource:NetworkPolicy", "diagnosis"],
   network_policy_blocked: ["resource:NetworkPolicy", "hop:traffic", "hop:endpoints", "diagnosis"],
+  ingress_platform_degraded: ["hop:traffic", "hop:route", "diagnosis"],
   rollout_stuck: ["platform:rollout", "hop:endpoints", "resource:PDB", "diagnosis"],
   resource_quota_exceeded: ["resource:ResourceQuota", "diagnosis", "events"],
   pvc_pending: ["resource:PVC", "hop:pods", "diagnosis", "events"],
@@ -1286,11 +1377,42 @@ function formatCause(cause) {
   return String(cause || "").replace(/_/g, " ");
 }
 
+/** Short SRE-facing gloss when diagnosis.summary is empty. */
+const CAUSE_WHAT_HAPPENED = {
+  scaled_to_zero: "desired replicas are 0",
+  no_pods: "no matching pods for this workload",
+  crash_loop: "container keeps restarting (CrashLoop)",
+  image_pull: "image cannot be pulled",
+  image_pull_secret_missing: "pull secret missing or invalid",
+  readiness_failing: "readiness probe failing",
+  selector_mismatch: "Service selector does not match pods",
+  port_mismatch: "Service/container ports do not align",
+  resource_quota_exceeded: "namespace quota blocked scheduling",
+  pod_unschedulable: "pod cannot be scheduled",
+  oom_killed: "container OOMKilled",
+  route_not_admitted: "Route not admitted",
+  traffic_http_error: "Route returns HTTP errors",
+  rollout_stuck: "rollout is stuck",
+  network_policy_blocked: "NetworkPolicy may block traffic",
+  ingress_platform_degraded: "shared ingress/router platform is degraded",
+  pvc_pending: "PVC pending / not bound",
+};
+
 function diagnosisSummaryText(diagnosis) {
   if (!diagnosis) return "";
   if (diagnosis.llm_derived && diagnosis.llm_summary) return String(diagnosis.llm_summary);
   if (diagnosis.summary) return String(diagnosis.summary);
   return "";
+}
+
+function whatHappenedLine(diagnosis) {
+  if (!diagnosis || !diagnosis.root_cause || diagnosis.root_cause === "healthy") return "";
+  const cause = formatCause(diagnosis.root_cause);
+  const detail =
+    diagnosisSummaryText(diagnosis) ||
+    CAUSE_WHAT_HAPPENED[diagnosis.root_cause] ||
+    "";
+  return detail ? { cause, detail } : { cause, detail: "" };
 }
 
 function showInsightForApp(app) {
@@ -1453,15 +1575,29 @@ function collectWhyCandidates(diagnosis, hops, enr, app) {
   const failingHop = diagnosis?.failing_hop;
   const rootCause = diagnosis?.root_cause;
 
-  (diagnosis?.evidence || []).forEach((ev) => {
+  const support = diagnosis?.supporting_evidence || [];
+  (support.length ? support : diagnosis?.evidence || []).forEach((ev) => {
     const ref = String(ev.ref || "");
     const fact = String(ev.fact || "");
     let tag = "diagnosis";
     if (ref.startsWith("hop:")) tag = ref;
     else if (ref.startsWith("pod:")) tag = "hop:pods";
     else if (ref.startsWith("platform:")) tag = "platform:rollout";
+    else if (String(ref).startsWith("F_")) tag = "diagnosis";
     out.push({ tag, text: fact, ref });
   });
+  // When using supporting_evidence, still merge classic evidence for hop context
+  if (support.length) {
+    (diagnosis?.evidence || []).forEach((ev) => {
+      const fact = String(ev.fact || "");
+      if (!fact || out.some((c) => c.text === fact)) return;
+      const ref = String(ev.ref || "");
+      let tag = "diagnosis";
+      if (ref.startsWith("hop:")) tag = ref;
+      else if (ref.startsWith("pod:")) tag = "hop:pods";
+      out.push({ tag, text: fact, ref });
+    });
+  }
 
   (hops || []).forEach((hop) => {
     if (hop.status !== "fail" && hop.status !== "warn") return;
@@ -1579,10 +1715,99 @@ function renderVerdictStrip(diagnosis) {
   if (conf) html += `<span class="verdict-meta">${escapeHtml(conf)}</span>`;
   if (hop) html += `<span class="verdict-meta">${escapeHtml(hop)}</span>`;
   if (diagnosis.status) html += `<span class="diag-status">${escapeHtml(String(diagnosis.status))}</span>`;
+  if (diagnosis.reasoning_engine) html += `<span class="diag-llm-badge">Reasoner</span>`;
   if (diagnosis.llm_derived) html += `<span class="diag-llm-badge">AI assist</span>`;
   html += `</div>`;
+  if (diagnosis.symptom_family) {
+    html += `<div class="verdict-summary">Symptom: ${escapeHtml(formatCause(diagnosis.symptom_family))}</div>`;
+  }
   if (summary) html += `<div class="verdict-summary">${escapeHtml(summary)}</div>`;
+  if (diagnosis.open_hypotheses && diagnosis.open_hypotheses.length) {
+    html += `<div class="verdict-summary">Also consider: ${escapeHtml(
+      diagnosis.open_hypotheses.map(formatCause).join(", ")
+    )}</div>`;
+  }
   html += `</div></div>`;
+  return html;
+}
+
+/** Compact hero: What happened + primary What next (SRE brief). */
+function renderSreHero(app, appKey) {
+  const diagnosis = app.diagnosis;
+  if (!diagnosis || !diagnosis.root_cause || diagnosis.root_cause === "healthy") return "";
+  const wh = whatHappenedLine(diagnosis);
+  const conf =
+    typeof diagnosis.confidence === "number"
+      ? `${(diagnosis.confidence * 100).toFixed(0)}% conf`
+      : "";
+  const actions = diagnosis.operator_actions || [];
+  const primary = actions[0];
+  const status = String(diagnosis.status || "");
+
+  let html = `<div class="sre-hero">`;
+  html += `<div class="sre-hero-row">`;
+  html += `<span class="sre-label">What happened</span>`;
+  html += `<div class="sre-happened-text">${escapeHtml(wh.cause)}`;
+  if (wh.detail) {
+    html += ` <span class="sre-detail">— ${escapeHtml(wh.detail)}</span>`;
+  }
+  html += `</div>`;
+  if (conf || diagnosis.llm_derived || diagnosis.reasoning_engine) {
+    html += `<div class="sre-meta">`;
+    const bits = [];
+    if (conf) bits.push(conf);
+    if (diagnosis.reasoning_engine) bits.push("Reasoner");
+    if (diagnosis.symptom_family) bits.push(formatCause(diagnosis.symptom_family));
+    if (diagnosis.llm_derived) bits.push("AI assist");
+    html += escapeHtml(bits.join(" · "));
+    html += `</div>`;
+  }
+  html += `</div>`;
+
+  if (diagnosis.open_hypotheses && diagnosis.open_hypotheses.length) {
+    html += `<div class="sre-hero-row"><span class="sre-label">Also consider</span>`;
+    html += `<div class="sre-happened-text">${escapeHtml(
+      diagnosis.open_hypotheses.map(formatCause).join(", ")
+    )}</div></div>`;
+  }
+
+  html += `<div class="sre-hero-row">`;
+  html += `<span class="sre-label">What next</span>`;
+  if (status === "complete" && primary) {
+    html += renderDiagAction(primary);
+  } else if (diagnosis.root_cause) {
+    html += `<div class="diag-cta">Needs deeper analysis — run agent analysis or open Investigation.</div>`;
+  }
+  html += `</div>`;
+
+  const agentic = app.agentic_diag;
+  if (agentic && agentic.enabled) {
+    if (agentic.remediation_plan && (agentic.remediation_plan.steps || []).length) {
+      html += `<div class="sre-plan-hint">Plan ready — open Investigation → Plan for steps / Expect / Result.</div>`;
+    } else if (agentic.status === "running" || agentic.status === "queued") {
+      html += `<div class="sre-plan-hint">Agent analysis ${escapeHtml(agentic.status)}…</div>`;
+    } else if (agentic.status === "needs_approval") {
+      html += `<div class="sre-plan-hint">Mutate awaiting Approve — open Investigation → Plan.</div>`;
+    }
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderExtraActions(diagnosis, appKey) {
+  if (!diagnosis || diagnosis.root_cause === "healthy") return "";
+  const actions = diagnosis.operator_actions || [];
+  if (actions.length <= 1) return "";
+  const rest = actions.slice(1);
+  const showAll = expandedActionLists.has(appKey);
+  const visible = showAll ? rest : rest.slice(0, 2);
+  let html = `<div class="card-section actions-strip"><div class="card-section-label">More actions</div>`;
+  visible.forEach((a) => { html += renderDiagAction(a); });
+  if (rest.length > 2) {
+    const label = showAll ? "Show fewer actions ▴" : `Show all actions ▾ (${rest.length})`;
+    html += `<button type="button" class="actions-toggle" data-actions-expand="${escapeAttr(appKey)}">${label}</button>`;
+  }
+  html += `</div>`;
   return html;
 }
 
@@ -1999,6 +2224,83 @@ function renderDetailsDrawer(enr, appKey, app, diagnosis, overallStatus) {
   </div>`;
 }
 
+/** Failing-card Investigation: Evidence | Plan | Runtime | Environment | Events. */
+function renderInvestigationDrawer(app, appKey) {
+  const enr = app.enrichment;
+  const diagnosis = app.diagnosis;
+  const drawerId = `investigation-${appKey}`;
+  const isOpen = expandedDetailsDrawers.has(drawerId);
+  const tab = activeDetailsTab.get(appKey) || "evidence";
+  const whyBullets = buildWhyBullets(diagnosis, app.hops, enr, app);
+
+  let evidenceBody = "";
+  evidenceBody += renderWhatChanged(app.change_context, app.overall_status);
+  evidenceBody += renderHopSummary(app.hops || [], appKey);
+  evidenceBody += renderWhyStrip(whyBullets);
+  evidenceBody += renderStartupTriage(enr && enr.startup_triage);
+  evidenceBody += renderExtraActions(diagnosis, appKey);
+  if (diagnosis && diagnosis.evidence && diagnosis.evidence.length) {
+    evidenceBody += `<div class="card-section"><div class="card-section-label">Diagnosis evidence</div><ul class="why-list">`;
+    diagnosis.evidence.slice(0, 6).forEach((ev) => {
+      const text = typeof ev === "string" ? ev : (ev.fact || ev.ref || JSON.stringify(ev));
+      evidenceBody += `<li>${escapeHtml(String(text))}</li>`;
+    });
+    evidenceBody += `</ul></div>`;
+  }
+  if (!evidenceBody) {
+    evidenceBody = `<div class="enr-pod-mini">No evidence packed for this scan yet.</div>`;
+  }
+
+  const planBody = renderAgenticDiag(app.agentic_diag) ||
+    `<div class="enr-pod-mini">No agent plan yet — use Run agent analysis on the card.</div>`;
+  const runtimeBody = enr
+    ? renderAppEnrichmentBody(enr, appKey)
+    : `<div class="enr-pod-mini">Enrichment off or empty.</div>`;
+  const envBody = enr
+    ? renderPlatformEnrichmentBody(enr, app, diagnosis, appKey)
+    : `<div class="enr-pod-mini">No platform enrichment.</div>`;
+  const eventsBody = enr
+    ? renderWarningEvents(enr.events, 5)
+    : `<div class="enr-pod-mini">No events.</div>`;
+
+  const tabs = [
+    ["evidence", "Evidence"],
+    ["plan", "Plan"],
+    ["runtime", "Runtime"],
+    ["environment", "Environment"],
+    ["events", "Events"],
+  ];
+  const panels = {
+    evidence: evidenceBody,
+    plan: planBody,
+    runtime: runtimeBody,
+    environment: envBody,
+    events: eventsBody,
+  };
+
+  let tabHtml = `<div class="details-tabs">`;
+  tabs.forEach(([id, label]) => {
+    tabHtml += `<button type="button" class="details-tab${tab === id ? " active" : ""}" data-details-tab="${escapeAttr(appKey)}" data-tab="${id}">${label}</button>`;
+  });
+  tabHtml += `</div>`;
+
+  let panelHtml = "";
+  tabs.forEach(([id]) => {
+    panelHtml += `<div class="details-panel${tab === id ? " active" : ""}" data-details-panel="${escapeAttr(appKey)}" data-tab="${id}">${panels[id]}</div>`;
+  });
+
+  return `<div class="details-drawer">
+    <div class="details-drawer-head" data-details-toggle="${escapeAttr(drawerId)}" data-app-key="${escapeAttr(appKey)}">
+      <span class="details-drawer-chevron">${isOpen ? "▾" : "▸"}</span>
+      <span class="details-drawer-title">Investigation</span>
+    </div>
+    <div class="details-drawer-body" id="details-body-${escapeAttr(drawerId)}" style="display:${isOpen ? "" : "none"}">
+      ${tabHtml}
+      ${panelHtml}
+    </div>
+  </div>`;
+}
+
 function compactMetricsLine(enr) {
   if (!enr?.app_metrics) return "";
   const am = enr.app_metrics;
@@ -2023,23 +2325,17 @@ function renderHealthyCompactBody(app, appKey) {
 }
 
 function renderFailingCardBody(app, appKey) {
-  const diagnosis = app.diagnosis;
-  const whyBullets = buildWhyBullets(diagnosis, app.hops, app.enrichment, app);
   let html = "";
   if (app.change_context) {
     const change = renderChangeContext(app.change_context);
-    if (change) html += `<div class="app-change">${escapeHtml(change)}</div>`;
+    if (change) html += `<div class="app-change sre-proof">${escapeHtml(change)}</div>`;
+    html += renderWhatChanged(app.change_context, app.overall_status);
   }
   if (showInsightForApp(app)) {
     html += `<div class="app-insight">${escapeHtml(app.insight)}</div>`;
   }
-  html += renderVerdictStrip(diagnosis);
-  html += renderHopSummary(app.hops || [], appKey);
-  html += renderAgenticDiag(app.agentic_diag);
-  html += renderStartupTriage(app.enrichment && app.enrichment.startup_triage);
-  html += renderWhyStrip(whyBullets);
-  html += renderActionsStrip(diagnosis, appKey);
-  html += renderDetailsDrawer(app.enrichment, appKey, app, diagnosis, app.overall_status);
+  html += renderSreHero(app, appKey);
+  html += renderInvestigationDrawer(app, appKey);
   return html;
 }
 
@@ -2747,6 +3043,7 @@ function renderAppFlows(apps) {
         if (report && report.apps) {
           window.__lastAppsReport = report;
           renderAppSummary(report.summary || {});
+          renderIngressPlatform(report.ingress_platform || null);
           renderNamespacePlatform(report.namespace_platform || []);
           renderNamespaceBanners(report.namespace_banners || []);
           if (appListView === "compact") {
@@ -2844,6 +3141,12 @@ function renderAppSummary(summary) {
   $("appSummaryRow").innerHTML = html;
 }
 
+function appsForSelectedNamespace(apps) {
+  const list = Array.isArray(apps) ? apps : [];
+  if (!selectedNamespace) return list;
+  return list.filter((a) => a && a.namespace === selectedNamespace);
+}
+
 function initNamespaceSelector(namespaces) {
   watchNamespaces = namespaces || [];
   const sel = $("nsSelector");
@@ -2856,12 +3159,45 @@ function initNamespaceSelector(namespaces) {
     html += `<option value="${escapeAttr(ns)}">${escapeHtml(ns)}</option>`;
   });
   sel.innerHTML = html || `<option value="">(no WATCH_NAMESPACES)</option>`;
-  if (!selectedNamespace && watchNamespaces.length) {
-    selectedNamespace = watchNamespaces[0];
+  if (!namespaceSelectorInitialized) {
+    // Default to first watched namespace (not "All") so the first paint is scoped.
+    if (watchNamespaces.length) {
+      selectedNamespace = watchNamespaces[0];
+    }
+    namespaceSelectorInitialized = true;
   } else if (selectedNamespace && !watchNamespaces.includes(selectedNamespace)) {
     selectedNamespace = watchNamespaces[0] || "";
   }
+  // Preserve "" when the user explicitly chose "All namespaces".
   sel.value = selectedNamespace;
+}
+
+async function ensureWatchNamespaces() {
+  if (watchNamespacesReady) return;
+  if (watchNamespacesInit) {
+    await watchNamespacesInit;
+    return;
+  }
+  watchNamespacesInit = (async () => {
+    try {
+      const info = await (await fetch("/api/info")).json();
+      if (info.watch_namespaces && info.watch_namespaces.length) {
+        initNamespaceSelector(info.watch_namespaces);
+      } else {
+        namespaceSelectorInitialized = true;
+      }
+      if (info.dashboard_probe_routes) {
+        probeRoutes = true;
+        const probeEl = $("probeRoutes");
+        if (probeEl) probeEl.checked = true;
+      }
+    } catch (_e) {
+      namespaceSelectorInitialized = true;
+    } finally {
+      watchNamespacesReady = true;
+    }
+  })();
+  await watchNamespacesInit;
 }
 
 function renderNamespacePlatformGroup(title, group) {
@@ -2876,6 +3212,71 @@ function renderNamespacePlatformGroup(title, group) {
   }
   html += `</div>`;
   return html;
+}
+
+function renderIngressPlatform(summary) {
+  const host = $("ingressPlatformPanel");
+  if (!host) return;
+  if (!summary || typeof summary !== "object") {
+    host.style.display = "none";
+    host.innerHTML = "";
+    return;
+  }
+  const status = summary.status || "unknown";
+  host.style.display = "";
+  const controllers = Number(summary.controllers || 0);
+  const avail = Number(summary.controllers_available || 0);
+  const pods = Number(summary.router_pods || 0);
+  const ready = Number(summary.router_pods_ready || 0);
+  const routes = Number(summary.admitted_routes || 0);
+  const meta =
+    `${controllers} controller${controllers === 1 ? "" : "s"}` +
+    (controllers ? ` (${avail} available)` : "") +
+    ` · ${ready}/${pods || ready} router pods` +
+    ` · ${routes} admitted route${routes === 1 ? "" : "s"}`;
+
+  if (status === "healthy") {
+    host.className = "ingress-platform-indicator";
+    host.innerHTML =
+      `<div class="ingress-platform-title">Ingress: Healthy</div>` +
+      `<div class="ingress-platform-meta">${escapeHtml(meta)}</div>`;
+    return;
+  }
+
+  if (status === "unavailable" || status === "unknown") {
+    host.className = `ingress-platform-indicator ${status}`;
+    host.innerHTML =
+      `<div class="ingress-platform-title">Ingress: ${status === "unavailable" ? "Unavailable" : "Unknown"}</div>` +
+      `<div class="ingress-platform-meta">${escapeHtml(summary.detail || "Could not read ingress platform signals")}</div>`;
+    return;
+  }
+
+  // degraded — expand into correlated finding
+  host.className = "ingress-platform-indicator degraded";
+  const impactApps = Number(summary.affected_apps || 0);
+  const impactNs = Number(summary.affected_namespaces || 0);
+  const impactRoutes = Number(summary.affected_routes || 0);
+  const evidence = (summary.evidence || []).slice(0, 6);
+  const actions = (summary.recommended_actions || []).slice(0, 4);
+  let finding = `<div class="ingress-platform-title">Shared ingress degradation</div>`;
+  finding += `<div class="ingress-platform-finding">`;
+  finding += `<div class="ig-label">Impact</div>`;
+  finding += `<div>${impactApps} app(s) · ${impactRoutes} route(s) · ${impactNs} namespace(s)</div>`;
+  if (evidence.length) {
+    finding += `<div class="ig-label">Evidence</div><ul>`;
+    evidence.forEach((e) => { finding += `<li>${escapeHtml(e)}</li>`; });
+    finding += `</ul>`;
+  }
+  if (summary.likely_cause) {
+    finding += `<div class="ig-label">Likely cause</div><div>${escapeHtml(summary.likely_cause)}</div>`;
+  }
+  if (actions.length) {
+    finding += `<div class="ig-label">Recommended actions</div><ul>`;
+    actions.forEach((a, i) => { finding += `<li>${i + 1}. ${escapeHtml(a)}</li>`; });
+    finding += `</ul>`;
+  }
+  finding += `</div>`;
+  host.innerHTML = finding;
 }
 
 function renderNamespaceBanners(banners) {
@@ -2989,15 +3390,18 @@ function cacheMetaText(cacheMeta) {
 async function loadDashboardData({ force = false } = {}) {
   if (dashboardLoadInFlight && !force) return;
 
+  await ensureWatchNamespaces();
+
   const loadId = ++dashboardLoadSeq;
   dashboardLoadInFlight = true;
+  const requestNamespace = selectedNamespace;
 
   try {
     const filterQs = `filter=${encodeURIComponent(appFilter)}`;
     const probeQs = probeRoutes ? "&probe=true" : "";
     const refreshQs = force ? "&refresh=true" : "";
-    const nsQs = selectedNamespace
-      ? `&namespace=${encodeURIComponent(selectedNamespace)}`
+    const nsQs = requestNamespace
+      ? `&namespace=${encodeURIComponent(requestNamespace)}`
       : "";
     const viewQs = appListView === "compact" ? "&view=summary" : "";
     const [conn, appsReport, clusterReport] = await Promise.all([
@@ -3007,10 +3411,29 @@ async function loadDashboardData({ force = false } = {}) {
     ]);
 
     if (loadId !== dashboardLoadSeq) return;
+    // Drop stale responses if the user changed namespace mid-flight.
+    if (requestNamespace !== selectedNamespace) return;
 
     renderConnectionBanner(conn);
     if (conn.watch_namespaces && conn.watch_namespaces.length) {
       initNamespaceSelector(conn.watch_namespaces);
+    }
+
+    const scopedApps = appsForSelectedNamespace(appsReport.apps || []);
+    appsReport.apps = scopedApps;
+    if (requestNamespace) {
+      const summary = {};
+      for (const a of scopedApps) {
+        const st = a.overall_status || "";
+        if (st) summary[st] = (summary[st] || 0) + 1;
+      }
+      appsReport.summary = summary;
+      appsReport.namespace_platform = (appsReport.namespace_platform || []).filter(
+        (row) => row && row.namespace === requestNamespace
+      );
+      appsReport.namespace_banners = (appsReport.namespace_banners || []).filter(
+        (row) => row && row.namespace === requestNamespace
+      );
     }
 
     const meta = $("dashboardMeta");
@@ -3021,19 +3444,20 @@ async function loadDashboardData({ force = false } = {}) {
       `scan ${cacheMetaText(appsReport._cache)}`;
 
     renderAppSummary(appsReport.summary);
+    renderIngressPlatform(appsReport.ingress_platform || null);
     renderNamespacePlatform(appsReport.namespace_platform || []);
     renderNamespaceBanners(appsReport.namespace_banners || []);
     setAppListLayout(appListView);
     if (appListView === "compact") {
-      renderCompactTable(appsReport.apps || []);
+      renderCompactTable(scopedApps);
       const ctx = window.__investigationDrawer;
       if (ctx && ctx.appName && !$("investigationDrawer")?.hidden) {
         openInvestigationDrawer(ctx.appName, ctx.namespace, { quiet: true });
       }
     } else {
-      renderAppFlows(appsReport.apps || []);
+      renderAppFlows(scopedApps);
     }
-    const activeJobs = (appsReport.apps || []).some((a) => {
+    const activeJobs = scopedApps.some((a) => {
       const st = (a.agentic_diag && a.agentic_diag.status) || a.agentic_job_status;
       return st === "queued" || st === "running" || st === "needs_approval";
     });

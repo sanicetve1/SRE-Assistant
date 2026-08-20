@@ -57,6 +57,19 @@ Documented here so v1 stays thin. **Do not start until D05+ stable.**
 | **D10** | Verify loop | Re-diagnose after approved write |
 | **D11** | Cluster-scope snapshots | Insights / shared-node correlation → Snapshot hints |
 
+## Reasoning system (R0+) — Fact → Finding → Contract
+
+See [REASONING-SYSTEM-DRAFT.md](REASONING-SYSTEM-DRAFT.md). Gated by `DIAGNOSTIC_REASONING=off|shadow|on` (default **off**).
+
+| ID | Name | Status |
+|----|------|--------|
+| **R0** | Finding compilers + symptom family | implemented |
+| **R1** | Hypothesis contracts for route_http_503 pack | implemented |
+| **R2** | Decision policy + `diagnose()` wire | implemented |
+| **R3** | Dashboard surfaces (Reasoner badge, also-consider, supporting why) | implemented |
+| **R4** | Information-gain deepen planner | implemented |
+| **R5** | Second pack `pod_crash_or_pull` parity hardening | implemented |
+
 ## Relationship to agent `phases/`
 
 | Agent track | Diagnostic track |

@@ -8,7 +8,7 @@ from app.web.server import app
 
 
 def _html() -> str:
-    return TestClient(app).get("/").text
+    return TestClient(app).get("/legacy").text
 
 
 def test_shared_interactive_wiring_helpers():

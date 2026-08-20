@@ -62,6 +62,8 @@ CauseId = Literal[
     "route_tls_misconfigured",
     "service_account_forbidden",
     "image_pull_secret_missing",
+    # IG3 — shared OpenShift ingress / router platform degradation
+    "ingress_platform_degraded",
 ]
 
 DiagnosisStatus = Literal[
@@ -137,6 +139,13 @@ class PlatformSnapshot(BaseModel):
     service_account_no_bindings: bool = False
     scheduling_headroom_low: bool = False
     image_pull_secret_missing: bool = False
+    # IG1+: shared ingress / router platform (stamped from cluster collector)
+    ingress_degraded: bool = False
+    ingress_detail: str | None = None
+    ingress_controllers_desired: int = 0
+    ingress_controllers_available: int = 0
+    ingress_router_pods: int = 0
+    ingress_router_pods_ready: int = 0
 
 
 class EvidenceFact(BaseModel):
@@ -189,3 +198,11 @@ class Diagnosis(BaseModel):
     next_probe: NextProbe | None = None
     operator_actions: list[OperatorAction] = Field(default_factory=list)
     status: DiagnosisStatus = "skipped"
+    # Reasoning engine (R0+) — optional; empty when DIAGNOSTIC_REASONING=off
+    symptom_family: str | None = None
+    supporting_evidence: list[EvidenceFact] = Field(default_factory=list)
+    contradicting_evidence: list[EvidenceFact] = Field(default_factory=list)
+    unresolved_questions: list[str] = Field(default_factory=list)
+    findings: list[str] = Field(default_factory=list)
+    hypothesis_scores: list[dict[str, Any]] = Field(default_factory=list)
+    reasoning_engine: bool = False

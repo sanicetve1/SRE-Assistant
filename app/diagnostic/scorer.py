@@ -103,6 +103,7 @@ def score_all(
                 scores.get("network_policy_blocked", 0.0),
                 scores.get("route_tls_misconfigured", 0.0),
                 scores.get("service_account_forbidden", 0.0),
+                scores.get("ingress_platform_degraded", 0.0),
             )
             if plat_best >= traffic * 0.95:
                 scores["traffic_http_error"] = traffic * 0.7

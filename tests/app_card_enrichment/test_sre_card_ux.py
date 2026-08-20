@@ -79,7 +79,7 @@ def _load_demo_apps():
 
 
 def test_html_sre_section_markers():
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     for marker in (
         "sortAppsBySeverity",
         "renderFailingCardBody",
@@ -94,7 +94,7 @@ def test_html_sre_section_markers():
 
 
 def test_html_namespace_dashboard_markers():
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     for marker in (
         "initNamespaceSelector",
         "renderNamespacePlatform",

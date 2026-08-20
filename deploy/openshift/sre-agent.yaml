@@ -1,0 +1,459 @@
+# SRE Agent - OpenShift deployment manifest
+#
+# This is deliberately one file for learning and review.  The `---` lines split
+# it into separate OpenShift/Kubernetes objects. `oc apply -f sre-agent.yaml`
+# applies every object only after the container image and the Secret described
+# below have been prepared.
+#
+# IMPORTANT: Do not put OPENAI_API_KEY, a kubeconfig, tokens, or TLS private
+# keys in this file. They belong in OpenShift Secrets created separately.
+
+---
+# A Project is OpenShift's namespace boundary.  It keeps this application,
+# its permissions, Service, Route, and data separate from other applications.
+apiVersion: project.openshift.io/v1
+kind: Project
+metadata:
+  name: sre-uat
+  annotations:
+    openshift.io/display-name: "SRE Agent - UAT"
+    openshift.io/description: "UAT deployment of the read-only SRE dashboard"
+
+---
+# The ServiceAccount is the pod's identity when it calls the OpenShift API.
+# It replaces a human kubeconfig or personal login inside the running app.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sre-agent
+  namespace: sre-uat
+
+---
+# This Role is intentionally read-only and only applies in sre-uat for now.
+# Later, if the agent must inspect another application namespace, we create a
+# separate RoleBinding *in that namespace* rather than grant cluster-admin.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-agent-read-own-namespace
+  namespace: sre-uat
+rules:
+  # Basic workload and troubleshooting evidence.
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "services", "endpoints", "events", "configmaps", "persistentvolumeclaims", "resourcequotas", "limitranges", "serviceaccounts"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["route.openshift.io"]
+    resources: ["routes"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch"]
+  # Live CPU and memory usage comes from the aggregated metrics API. This is
+  # still namespace-scoped and read-only; it does not grant node access.
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+
+---
+# Connects the pod's ServiceAccount to the read-only Role above.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-agent-read-own-namespace
+  namespace: sre-uat
+subjects:
+  - kind: ServiceAccount
+    name: sre-agent
+    namespace: sre-uat
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sre-agent-read-own-namespace
+
+---
+# Node capacity is cluster-scoped, so it needs a separate ClusterRole. This
+# still grants read-only access only to node metadata/capacity, not mutation.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sre-agent-read-node-capacity
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+  # OpenShift platform health is represented by these cluster-scoped resources.
+  - apiGroups: ["config.openshift.io"]
+    resources: ["clusteroperators"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["config.openshift.io"]
+    resources: ["clusterversions"]
+    verbs: ["get"]
+
+---
+# Binds the cluster-scoped node read permission to this one ServiceAccount.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sre-agent-read-node-capacity
+subjects:
+  - kind: ServiceAccount
+    name: sre-agent
+    namespace: sre-uat
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: sre-agent-read-node-capacity
+
+---
+# IG1 — read IngressControllers (operator namespace) for shared ingress correlation.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-agent-read-ingresscontrollers
+  namespace: openshift-ingress-operator
+rules:
+  - apiGroups: ["operator.openshift.io"]
+    resources: ["ingresscontrollers"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-agent-read-ingresscontrollers
+  namespace: openshift-ingress-operator
+subjects:
+  - kind: ServiceAccount
+    name: sre-agent
+    namespace: sre-uat
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sre-agent-read-ingresscontrollers
+
+---
+# IG1 — read router pods for readiness / blast-radius evidence.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: sre-agent-read-router-pods
+  namespace: openshift-ingress
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: sre-agent-read-router-pods
+  namespace: openshift-ingress
+subjects:
+  - kind: ServiceAccount
+    name: sre-agent
+    namespace: sre-uat
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: sre-agent-read-router-pods
+
+---
+# Non-secret runtime settings. ConfigMaps are safe to keep in Git.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sre-agent-config
+  namespace: sre-uat
+data:
+  # Tells this code to authenticate with the pod's ServiceAccount token and
+  # OpenShift's internal API endpoint rather than a copied personal kubeconfig.
+  CONNECTION_MODE: "in-cluster"
+  SESSION_DB_PATH: "/data/checkpoints.db"
+  CURRENT_SCHEMA_VERSION: "1"
+  MESSAGES_RECENT_MAX: "20"
+
+  # Initial safe scope. Later this becomes a comma-separated list of approved
+  # namespaces, for example: "sre-uat,test-apps-healthy,test-apps-failure".
+  # Add a RoleBinding in each watched namespace for the sre-agent SA.
+  WATCH_NAMESPACES: "sre-uat,rca-demo"
+
+  # Shows per-pod and per-application live CPU/memory usage on dashboard cards.
+  APP_CARD_ENRICHMENT: "true"
+
+  # Dashboard diagnosis + platform causes + HTTP route probes.
+  DIAGNOSTIC_ENGINE_MODE: "full"
+  DIAGNOSTIC_STRICT_SCOPE: "true"
+  DIAGNOSTIC_USE_DASHBOARD_SEED: "true"
+  DASHBOARD_DIAGNOSIS: "true"
+  DASHBOARD_PROBE_ROUTES: "true"
+  DIAGNOSTIC_PLATFORM_CAUSES: "true"
+  DASHBOARD_CHANGE_DIGEST: "true"
+  DASHBOARD_WHAT_CHANGED: "true"
+
+  # Reasoning system (Fact → Finding → Contract). Use "shadow" first if preferred.
+  DIAGNOSTIC_REASONING: "on"
+
+  # IG1+: shared ingress fault correlation (compact Healthy / expanded finding).
+  DASHBOARD_INGRESS_CORRELATION: "true"
+
+  # Production Runtime Lite — per-namespace cache + background refresh.
+  ENABLE_CACHE_FIRST_RUNTIME: "true"
+  DASHBOARD_SCAN_INTERVAL_SEC: "30"
+  RUNTIME_SCAN_INTERVAL_SEC: "30"
+  RUNTIME_MAX_NAMESPACE_WORKERS: "4"
+  ENABLE_SMART_ENRICHMENT: "true"
+
+  # Agentic deep diagnosis (read path). Keep auto-enqueue off in UAT.
+  DASHBOARD_AGENTIC_DIAG: "true"
+  DASHBOARD_AGENTIC_AUTO_ENQUEUE: "false"
+  DASHBOARD_AGENTIC_ONLY_FAILED: "true"
+  DASHBOARD_AGENTIC_PROGRESSIVE_UPDATES: "true"
+  DASHBOARD_AGENTIC_REMEDIATION_PLAN: "true"
+  DASHBOARD_AGENTIC_LIVE_MCP_READS: "true"
+  DASHBOARD_AGENTIC_AUDIT_LOG_PATH: "/data/agentic_approvals.log"
+
+  # Chat uses the MCP sidecar below for its allowlisted OpenShift read tools.
+  # The sidecar is reachable only within this Pod, never from the internet.
+  TOOL_PROVIDERS: "ocp-mcp"
+  FACT_EXTRACTOR_PROFILE: "ocp"
+  MCP_SERVER_URL: "http://127.0.0.1:8080"
+  LLM_MODEL: "gpt-4o-mini"
+
+  # React SPA is built into the image (app/web/static/ui). Rollback: open /legacy
+
+  # RCA lab: bounded read-only Elasticsearch queries and Kibana deep links.
+  RCA_DETECT_ENABLED: "true"
+  RCA_DB_PATH: "/data/rca.db"
+  RCA_INCIDENTS_MAX_PER_APP: "3"
+  ELK_URL: "http://elasticsearch.observability-lab.svc:9200"
+  ELK_INDEX_DEFAULT: "app-logs-*"
+  ELK_INDEX_ALLOWLIST: "app-logs-*"
+  ELK_VERIFY_SSL: "false"
+  ELK_KIBANA_URL: "https://kibana-observability-lab.apps.sno.ocpsan.com"
+
+---
+# A namespace budget. This is a guardrail for this lab, not a reservation: it
+# caps the combined requests/limits of workloads in sre-uat.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sre-uat-budget
+  namespace: sre-uat
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.cpu: "3"
+    limits.memory: 6Gi
+    pods: "10"
+    requests.storage: 10Gi
+
+---
+# Defaults applied only when a future container in this Project omits resources.
+# The SRE Agent already declares explicit requests and limits, so its values do
+# not change.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: sre-uat-container-defaults
+  namespace: sre-uat
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 250m
+        memory: 256Mi
+      default:
+        cpu: "1"
+        memory: 1Gi
+
+---
+# Persistent storage for SQLite session/checkpoint data. On this SNO lab the
+# default StorageClass will provision a 2 GiB GCP persistent disk automatically.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sre-agent-data
+  namespace: sre-uat
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+
+---
+# Deployment describes the desired running state: one pod of our SRE agent.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sre-agent
+  namespace: sre-uat
+  labels:
+    app.kubernetes.io/name: sre-agent
+    app.kubernetes.io/part-of: sre-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sre-agent
+  template:
+    metadata:
+      labels:
+        # The Service below uses this exact label to find the pod.
+        app.kubernetes.io/name: sre-agent
+    spec:
+      serviceAccountName: sre-agent
+      # Do not hard-code runAsUser or fsGroup here. OpenShift's restricted
+      # security policy assigns a namespace-specific non-root identity.
+      containers:
+        - name: sre-agent
+          # Pin the image by digest. Unlike a mutable `latest` tag, this always
+          # identifies the exact source build we tested. Update this digest after
+          # each successful new build.
+          image: image-registry.openshift-image-registry.svc:5000/sre-uat/ocp-agent@sha256:bb1036e79effef75c168f09ee9239fbb994f1523c850e7c73f75041130e10796
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: sre-agent-config
+            # In the first dashboard-only deployment this Secret is optional.
+            # Create it before enabling LLM chat; it contains OPENAI_API_KEY.
+            - secretRef:
+                name: sre-agent-secrets
+                optional: true
+            # Created by deploy/openshift/elastic-lab/deploy.ps1. Contains only
+            # the read-only ELK_USERNAME / ELK_PASSWORD for app-logs-*.
+            - secretRef:
+                name: sre-agent-elk
+                optional: true
+          volumeMounts:
+            - name: session-data
+              mountPath: /data
+          resources:
+            # Conservative starting values for your 8 vCPU / 32 GiB SNO node.
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "1"
+              memory: "2Gi"
+          readinessProbe:
+            # Do not send browser traffic until the UI/API responds successfully.
+            httpGet:
+              path: /api/info
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            # Restart the container if its web server becomes unresponsive.
+            httpGet:
+              path: /api/info
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+        # This helper is not part of the SRE Agent source image. It translates
+        # allowlisted agent tool requests into Kubernetes API reads using the
+        # same restricted ServiceAccount assigned to this Pod.
+        - name: ocp-mcp
+          image: ghcr.io/containers/kubernetes-mcp-server:latest
+          args:
+            - --port
+            - "8080"
+            - --cluster-provider
+            - in-cluster
+            - --read-only
+            - --toolsets
+            - core
+          ports:
+            - name: mcp
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: session-data
+          persistentVolumeClaim:
+            claimName: sre-agent-data
+
+---
+# The Service gives the changing pod IP a stable internal DNS name and port.
+# It selects the pod via the app.kubernetes.io/name label.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sre-agent
+  namespace: sre-uat
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: sre-agent
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+
+---
+# The Route is the OpenShift rule read by the HAProxy router. It says that
+# browser traffic for sre.ocpsan.com goes to the Service above.
+#
+# This first version is HTTP only. Before public use, we will add edge TLS and
+# a valid certificate for sre.ocpsan.com; do not treat HTTP as production-ready.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: sre-agent
+  namespace: sre-uat
+spec:
+  host: sre.ocpsan.com
+  to:
+    kind: Service
+    name: sre-agent
+  port:
+    targetPort: http
+
+---
+# DNS-resolvable OpenShift applications-domain Route. Keep the custom
+# sre.ocpsan.com Route above only for environments where that DNS record exists.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: sre-agent-apps
+  namespace: sre-uat
+spec:
+  host: sre-agent-sre-uat.apps.sno.ocpsan.com
+  to:
+    kind: Service
+    name: sre-agent
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

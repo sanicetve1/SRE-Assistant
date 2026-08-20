@@ -7,8 +7,9 @@ flowchart LR
   PD2[PD2 Platform scorers]
   PD3[PD3 Two-pass]
   PD4[PD4 Scan wiring]
+  IG[IG1-IG4 Ingress correlation]
 
-  PD0 --> PD1 --> PD2 --> PD3 --> PD4
+  PD0 --> PD1 --> PD2 --> PD3 --> PD4 --> IG
 ```
 
 Each phase is split into small, independently testable steps. Run `pytest` after every step.

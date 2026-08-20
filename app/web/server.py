@@ -31,6 +31,7 @@ logging.basicConfig(
 
 from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import config as app_config
@@ -133,6 +134,10 @@ def _scheduled_scan_once() -> dict:
 app = FastAPI(title="OCP Agent API (Phase 6)", lifespan=lifespan)
 _store = SqliteSessionStore()
 
+from app.rca.api import router as rca_router
+
+app.include_router(rca_router)
+
 
 class ChatRequest(BaseModel):
     thread_id: str
@@ -157,6 +162,39 @@ class TestRequest(BaseModel):
 
 @app.get("/")
 async def index():
+    """Serve React UI when built; otherwise legacy HTML dashboard."""
+    ui_index = _STATIC_DIR / "ui" / "index.html"
+    if ui_index.is_file():
+        return FileResponse(
+            ui_index,
+            headers={"Cache-Control": "no-cache, must-revalidate"},
+        )
+    return FileResponse(
+        _STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-cache, must-revalidate"},
+    )
+
+
+@app.get("/legacy")
+async def legacy_index():
+    """Previous monolithic HTML UI (rollback)."""
+    return FileResponse(
+        _STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-cache, must-revalidate"},
+    )
+
+
+@app.get("/chat")
+@app.get("/rca")
+@app.get("/cluster")
+async def spa_fallback():
+    """SPA client routes — same React shell as /."""
+    ui_index = _STATIC_DIR / "ui" / "index.html"
+    if ui_index.is_file():
+        return FileResponse(
+            ui_index,
+            headers={"Cache-Control": "no-cache, must-revalidate"},
+        )
     return FileResponse(
         _STATIC_DIR / "index.html",
         headers={"Cache-Control": "no-cache, must-revalidate"},
@@ -273,8 +311,7 @@ async def app_flows_one_app(
 
     if app_report is not None and isinstance(app_report.get("hops"), list):
         needs_full = (
-            app_report.get("overall_status") in {"fail", "warn"}
-            and app_report.get("enrichment") is None
+            app_report.get("enrichment") is None
             and getattr(app_config, "APP_CARD_ENRICHMENT", False)
         )
         if not needs_full:
@@ -296,6 +333,7 @@ async def app_flows_one_app(
             probe_routes=probe if probe is not None else None,
             app_name_filter=app,
             light=False,
+            force_enrichment=True,
         ).model_dump()
 
     scanned = await asyncio.to_thread(_scan_one)
@@ -306,14 +344,28 @@ async def app_flows_one_app(
             status_code=404,
         )
 
+    generated_at = scanned.get("generated_at") or ""
     await asyncio.to_thread(
         app_flows_cache.merge_app_report,
         namespace=namespace,
         app_filter=app_filter,
         probe=probe,
         app_report=app_report,
-        generated_at=scanned.get("generated_at") or "",
+        generated_at=generated_at,
         variant="full",
+    )
+    # Keep summary list in sync so table status matches Investigate detail.
+    from app.scanner.app_flows_summary import project_app_list_item
+
+    summary_row = project_app_list_item(app_report)
+    await asyncio.to_thread(
+        app_flows_cache.merge_app_report,
+        namespace=namespace,
+        app_filter=app_filter,
+        probe=probe,
+        app_report=summary_row,
+        generated_at=generated_at,
+        variant="summary",
     )
     wrapped = {"apps": [app_report], "generated_at": scanned.get("generated_at")}
     applied = await agentic_diag_manager.apply_to_report(
@@ -707,3 +759,9 @@ async def run_tests(req: TestRequest):
         "passed": proc.returncode == 0,
         "output": stdout.decode(errors="replace"),
     }
+
+
+# React SPA assets (built into app/web/static/ui). Mounted last so API routes win.
+_UI_DIR = _STATIC_DIR / "ui"
+if _UI_DIR.is_dir():
+    app.mount("/ui", StaticFiles(directory=str(_UI_DIR), html=False), name="react_ui")

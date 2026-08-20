@@ -1,0 +1,193 @@
+# Metrics-probe — healthy app with requests/limits + CPU/mem burn for live metrics
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: metrics-probe-sa
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: metrics-probe-secrets
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+type: Opaque
+stringData:
+  APP_TOKEN: "sre-validate-token"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: metrics-probe-scripts
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+data:
+  server.py: |
+    import os, socket, threading, time
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = f"metrics-probe OK from {socket.gethostname()}\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(body.encode())
+        def log_message(self, *args):
+            return
+
+    chunks = []
+    def mem_loop():
+        burn = int(os.environ.get("METRICS_BURN_MB", "24"))
+        while True:
+            chunks.append(bytearray(1024 * 1024))
+            while len(chunks) > burn:
+                chunks.pop(0)
+            time.sleep(0.25)
+    def cpu_loop():
+        while True:
+            sum(i * i for i in range(15000))
+
+    threading.Thread(target=mem_loop, daemon=True).start()
+    threading.Thread(target=cpu_loop, daemon=True).start()
+    HTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), Handler).serve_forever()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics-probe
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+    demo.ocp-agent.io/scenario: metrics-probe
+  annotations:
+    kubernetes.io/change-cause: "SA0 enrichment validation baseline"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: metrics-probe
+  template:
+    metadata:
+      labels:
+        app: metrics-probe
+        demo.ocp-agent.io/suite: sno-enrichment-validation
+    spec:
+      serviceAccountName: metrics-probe-sa
+      containers:
+        - name: app
+          image: registry.redhat.io/ubi9/python-311:latest
+          command: ["python", "/scripts/server.py"]
+          env:
+            - name: METRICS_BURN_MB
+              value: "24"
+            - name: APP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: metrics-probe-secrets
+                  key: APP_TOKEN
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: scripts
+          configMap:
+            name: metrics-probe-scripts
+            defaultMode: 0755
+        - name: data
+          persistentVolumeClaim:
+            claimName: metrics-probe-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: metrics-probe-data
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics-probe
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+spec:
+  selector:
+    app: metrics-probe
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: metrics-probe
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+spec:
+  to:
+    kind: Service
+    name: metrics-probe
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+---
+# Non-isolating NP so traffic posture / NP count show without breaking Route
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metrics-probe-allow-ingress
+  labels:
+    app: metrics-probe
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+  annotations:
+    demo.ocp-agent.io/description: "Allow all ingress — present for enrichment NP count/posture"
+spec:
+  podSelector:
+    matchLabels:
+      app: metrics-probe
+  policyTypes:
+    - Ingress
+  ingress:
+    - {}

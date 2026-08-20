@@ -55,3 +55,11 @@ Implement in small phases under `Agentic_diag/phases/` with:
 5. rollback notes
 
 Use `Agentic_diag/BUILD-ORDER.md` for sequence.
+
+## Related plans
+
+| Doc | Focus |
+|-----|--------|
+| [BUILD-ORDER.md](./BUILD-ORDER.md) | AD0–AD14 agentic job/queue phases |
+| [REMEDIATION-PLAYBOOKS-PLAN.md](./REMEDIATION-PLAYBOOKS-PLAN.md) | Playbooks + live reads (RP0–RP5 done; RP4 LLM adapt pending) |
+| [SRE-ASSISTANT-NEXT-PLAN.md](./SRE-ASSISTANT-NEXT-PLAN.md) | **Next high-leverage track** SA0–SA7 (enrichment validation → close loop → RP4) |

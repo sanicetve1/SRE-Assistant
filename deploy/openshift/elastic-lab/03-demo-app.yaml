@@ -1,0 +1,203 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rca-demo-script
+  namespace: rca-demo
+data:
+  app.py: |
+    import json
+    import os
+    import time
+    from datetime import datetime, timezone
+
+    scenario = os.getenv("SCENARIO", "healthy")
+    app = os.getenv("APP_NAME", "payments-api")
+    log_path = "/var/log/demo/app.log"
+
+    def emit(level, message, event):
+        line = json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": level,
+            "service": app,
+            "scenario": scenario,
+            "event": event,
+            "message": message,
+        })
+        print(line, flush=True)
+        with open(log_path, "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+            handle.flush()
+
+    emit("INFO", f"starting {app} scenario={scenario}", "startup")
+    count = 0
+    while True:
+        count += 1
+        if scenario == "healthy":
+            emit("INFO", f"payment batch {count} completed", "payment_completed")
+        elif scenario == "sql-timeout":
+            emit("ERROR", "SQLTimeoutException: query timeout fetching ledger_entries", "sql_timeout")
+            if count >= 2:
+                emit("FATAL", "aborting after repeated SQL timeouts", "sql_timeout")
+                raise SystemExit(1)
+        elif scenario == "gc-thrash":
+            emit("WARN", "Full GC pause 8.2s; GC overhead limit approaching", "gc_thrash")
+            if count >= 2:
+                emit("FATAL", "aborting after GC overhead limit", "gc_thrash")
+                raise SystemExit(1)
+        elif scenario == "crash":
+            emit("FATAL", "RuntimeException: simulated payment worker crash", "app_crash")
+            raise SystemExit(1)
+        elif scenario == "oom":
+            emit("ERROR", "java.lang.OutOfMemoryError: Java heap space", "java_oom")
+            emit("FATAL", "OutOfMemoryError while processing ledger batch", "java_oom")
+            blocks = []
+            while True:
+                blocks.append(bytearray(8 * 1024 * 1024))
+                time.sleep(0.05)
+        else:
+            emit("WARN", f"unknown scenario {scenario}", "unknown_scenario")
+        time.sleep(5)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rca-demo-vector-config
+  namespace: rca-demo
+data:
+  vector.yaml: |
+    data_dir: /tmp
+    sources:
+      demo_file:
+        type: file
+        include: ["/var/log/demo/app.log"]
+        read_from: beginning
+    transforms:
+      normalize:
+        type: remap
+        inputs: [demo_file]
+        source: |
+          parsed, err = parse_json(.message)
+          if err == null { . = merge!(., parsed) }
+          .@timestamp = .timestamp
+          .namespace = "rca-demo"
+          .pod = get_env_var!("VECTOR_POD_NAME")
+          .container = "app"
+          .app = .service
+          .stream = "file"
+    sinks:
+      elasticsearch:
+        type: elasticsearch
+        inputs: [normalize]
+        endpoints: ["http://elasticsearch.observability-lab.svc:9200"]
+        api_version: v8
+        mode: bulk
+        bulk:
+          index: "app-logs-%Y.%m.%d"
+        auth:
+          strategy: basic
+          user: "${VECTOR_ES_USERNAME}"
+          password: "${VECTOR_ES_PASSWORD}"
+        compression: gzip
+        buffer:
+          type: memory
+          max_events: 1000
+          when_full: block
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rca-demo-app
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: payments-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payments-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payments-api
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-slim
+          command: ["python", "/opt/demo/app.py"]
+          env:
+            - name: APP_NAME
+              value: payments-api
+            - name: SCENARIO
+              value: healthy
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: script
+              mountPath: /opt/demo
+              readOnly: true
+            - name: logs
+              mountPath: /var/log/demo
+        - name: vector
+          image: timberio/vector:0.49.0-debian
+          args: ["--config", "/etc/vector/vector.yaml"]
+          env:
+            - name: VECTOR_ES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: username
+            - name: VECTOR_ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: password
+            - name: VECTOR_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log/demo
+              readOnly: true
+            - name: vector-config
+              mountPath: /etc/vector
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: rca-demo-script
+        - name: logs
+          emptyDir: {}
+        - name: vector-config
+          configMap:
+            name: rca-demo-vector-config
+---
+# The dashboard discovers application flows from Services/Routes. The demo
+# process does not serve HTTP; this internal Service exists only to give the
+# deployment a stable application identity for dashboard diagnosis.
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments-api
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: payments-api
+spec:
+  selector:
+    app.kubernetes.io/name: payments-api
+  ports:
+    - name: app
+      port: 8080
+      targetPort: 8080

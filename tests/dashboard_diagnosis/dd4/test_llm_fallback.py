@@ -111,6 +111,6 @@ def test_ui_has_llm_badge_hook():  # TC-DD4-02 (frontend badge)
 
     from app.web.server import app
 
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     assert "diag-llm-badge" in html
     assert "llm_derived" in html

@@ -4,8 +4,15 @@
 !.env.example
 *.pem
 *.key
+*.ppk
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
 kubeconfig
 **/kubeconfig
+kubeadmin-password
+**/kubeadmin-password
 
 # Python virtualenv and caches
 .venv/
@@ -25,6 +32,10 @@ data/
 *.db
 *.sqlite
 *.sqlite3
+.test-tmp/
+
+# Node / frontend build artifacts (source lives in frontend/)
+frontend/node_modules/
 
 # Logs
 *.log

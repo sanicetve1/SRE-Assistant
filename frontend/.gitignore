@@ -1,0 +1,6 @@
+# Frontend (React SPA)
+frontend/node_modules/
+frontend/dist/
+
+# Built assets are committed or produced in CI/Docker — ignore local churn optional:
+# app/web/static/ui/

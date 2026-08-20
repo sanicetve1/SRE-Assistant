@@ -8,7 +8,7 @@ from app.web.server import app
 
 
 def _html() -> str:
-    return TestClient(app).get("/").text
+    return TestClient(app).get("/legacy").text
 
 
 def test_view_switcher_and_compact_table_markers():  # TC-E1-01

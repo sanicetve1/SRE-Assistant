@@ -79,6 +79,7 @@ def test_platform_causes_have_playbooks():
         "service_account_forbidden",
         "image_pull_secret_missing",
         "secret_key_missing",
+        "ingress_platform_degraded",
     ):
         plan = build_remediation_plan(_pack(root))
         assert len(plan.steps) >= 3

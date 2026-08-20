@@ -41,6 +41,26 @@ def build_evidence_pack(payload: dict[str, Any], *, shared: dict | None = None) 
     ][:3]
 
     operator_actions = list(diagnosis.get("operator_actions") or [])
+    change = payload.get("change_context") or {}
+    if not isinstance(change, dict):
+        change = {}
+    change_block = {
+        "image": change.get("image"),
+        "digest": change.get("image_digest") or change.get("digest"),
+        "previous_image": change.get("previous_image"),
+        "image_changed": bool(change.get("image_changed")),
+        "change_cause": change.get("change_cause"),
+        "rollout_revision": change.get("rollout_revision"),
+        "last_rollout_at": change.get("last_rollout_at"),
+        "restarted_at": change.get("restarted_at"),
+        "failing_since": change.get("failing_since"),
+        "recent_change": bool(change.get("recent_change")),
+        "gitops_source": change.get("gitops_source"),
+    }
+    # Drop empty change block so packs stay small when nothing known.
+    if not any(v not in (None, False, "") for v in change_block.values()):
+        change_block = {}
+
     gaps = _gaps(
         diagnosis=diagnosis,
         rollout=rollout,
@@ -74,6 +94,7 @@ def build_evidence_pack(payload: dict[str, Any], *, shared: dict | None = None) 
         },
         "warning_events": warning_events,
         "rollout": rollout,
+        "change": change_block,
         "pods_summary": [
             {
                 "name": p.get("name"),

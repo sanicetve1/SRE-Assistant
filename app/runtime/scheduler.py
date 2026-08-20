@@ -99,9 +99,11 @@ class NamespaceScheduler:
 
     async def _scan_watch_namespaces(self) -> None:
         namespaces = list(getattr(app_config, "WATCH_NAMESPACES", []) or [])
+        # Match UI cache key when HTTP probe is enabled (p:True vs p:None).
+        probe = True if getattr(app_config, "DASHBOARD_PROBE_ROUTES", False) else None
         if not namespaces:
             # Preserve legacy behavior: one scan across configured watch set / all.
-            await self._scan_one(None, app_filter="all", probe=None, light=False)
+            await self._scan_one(None, app_filter="all", probe=probe, light=False)
             return
 
         max_workers = int(getattr(app_config, "RUNTIME_MAX_NAMESPACE_WORKERS", 4) or 4)
@@ -109,7 +111,7 @@ class NamespaceScheduler:
 
         async def _bounded(ns: str) -> None:
             async with sem:
-                await self._scan_one(ns, app_filter="all", probe=None, light=False)
+                await self._scan_one(ns, app_filter="all", probe=probe, light=False)
 
         await asyncio.gather(*[_bounded(ns) for ns in namespaces])
 

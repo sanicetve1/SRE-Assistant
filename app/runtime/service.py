@@ -26,6 +26,44 @@ def cache_first_enabled() -> bool:
     return bool(getattr(app_config, "ENABLE_CACHE_FIRST_RUNTIME", False))
 
 
+def filter_report_to_namespace(report: dict, namespace: str | None) -> dict:
+    """Drop apps/platform rows that do not belong to ``namespace``.
+
+    Defense in depth for cache/UI races: when a namespace is requested, never
+    return apps from other namespaces even if a stale multi-ns report was stored.
+    """
+    if not namespace or not isinstance(report, dict):
+        return report
+    out = dict(report)
+    apps = [
+        a
+        for a in (report.get("apps") or [])
+        if isinstance(a, dict) and a.get("namespace") == namespace
+    ]
+    out["apps"] = apps
+    summary: dict[str, int] = {}
+    for app in apps:
+        status = str(app.get("overall_status") or "")
+        if status:
+            summary[status] = summary.get(status, 0) + 1
+    out["summary"] = summary
+    platform = report.get("namespace_platform")
+    if isinstance(platform, list):
+        out["namespace_platform"] = [
+            row
+            for row in platform
+            if isinstance(row, dict) and row.get("namespace") == namespace
+        ]
+    banners = report.get("namespace_banners")
+    if isinstance(banners, list):
+        out["namespace_banners"] = [
+            row
+            for row in banners
+            if isinstance(row, dict) and row.get("namespace") == namespace
+        ]
+    return out
+
+
 def get_flows_report(
     scan_fn: Callable[[], dict],
     *,
@@ -44,14 +82,17 @@ def get_flows_report(
     )
 
     if not cache_first_enabled():
-        return app_flows_cache.get_report(
-            scan_fn,
-            namespace=namespace,
-            app_filter=app_filter,
-            probe=probe,
-            ttl_sec=ttl,
-            refresh=refresh,
-            variant=variant,
+        return filter_report_to_namespace(
+            app_flows_cache.get_report(
+                scan_fn,
+                namespace=namespace,
+                app_filter=app_filter,
+                probe=probe,
+                ttl_sec=ttl,
+                refresh=refresh,
+                variant=variant,
+            ),
+            namespace,
         )
 
     if refresh:
@@ -65,7 +106,7 @@ def get_flows_report(
             refresh=True,
             variant=variant,
         )
-        return report
+        return filter_report_to_namespace(report, namespace)
 
     entry = app_flows_cache.peek_entry(namespace, app_filter, probe, variant)
     if entry is None and variant == "summary":
@@ -93,7 +134,7 @@ def get_flows_report(
         )
         if fresh:
             runtime_metrics.record_hit()
-            return meta_report
+            return filter_report_to_namespace(meta_report, namespace)
 
         runtime_metrics.record_stale()
         if enqueue_refresh is not None:
@@ -102,17 +143,20 @@ def get_flows_report(
                 meta_report["_cache"]["refresh_enqueued"] = True
             except Exception:
                 logger.warning("failed to enqueue background refresh", exc_info=True)
-        return meta_report
+        return filter_report_to_namespace(meta_report, namespace)
     # Cold miss: one synchronous warm so the UI is not empty.
     runtime_metrics.record_miss()
-    return app_flows_cache.get_report(
-        scan_fn,
-        namespace=namespace,
-        app_filter=app_filter,
-        probe=probe,
-        ttl_sec=ttl,
-        refresh=True,
-        variant=variant,
+    return filter_report_to_namespace(
+        app_flows_cache.get_report(
+            scan_fn,
+            namespace=namespace,
+            app_filter=app_filter,
+            probe=probe,
+            ttl_sec=ttl,
+            refresh=True,
+            variant=variant,
+        ),
+        namespace,
     )
 
 

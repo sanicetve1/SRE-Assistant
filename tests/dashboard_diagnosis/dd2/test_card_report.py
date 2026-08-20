@@ -8,7 +8,7 @@ from app.web.server import app
 
 
 def test_served_html_contains_render_hooks():  # TC-DD2-08
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     for marker in (
         "renderVerdictStrip",
         "renderActionsStrip",

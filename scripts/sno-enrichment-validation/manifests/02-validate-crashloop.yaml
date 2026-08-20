@@ -1,0 +1,68 @@
+# Optional fail app — proves SA1 change/digest line + diagnosis on SNO
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: validate-crashloop
+  labels:
+    app: validate-crashloop
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+    demo.ocp-agent.io/scenario: crashloop
+  annotations:
+    kubernetes.io/change-cause: "SA1 digest/change validation — intentional crash"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: validate-crashloop
+  template:
+    metadata:
+      labels:
+        app: validate-crashloop
+        demo.ocp-agent.io/suite: sno-enrichment-validation
+    spec:
+      containers:
+        - name: app
+          image: registry.redhat.io/ubi9/ubi-minimal:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - "echo intentional dashboard scenario failure; sleep 2; exit 1"
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: validate-crashloop
+  labels:
+    app: validate-crashloop
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+spec:
+  selector:
+    app: validate-crashloop
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: validate-crashloop
+  labels:
+    app: validate-crashloop
+    demo.ocp-agent.io/suite: sno-enrichment-validation
+spec:
+  to:
+    kind: Service
+    name: validate-crashloop
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

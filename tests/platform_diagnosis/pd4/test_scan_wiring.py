@@ -11,13 +11,12 @@ from app.scanner import app_flows
 
 @pytest.fixture(autouse=True)
 def enable_flags(monkeypatch):
+    # setattr (not reload): reload re-reads .env and can re-enable the reasoner.
     monkeypatch.setenv("DASHBOARD_DIAGNOSIS", "true")
     monkeypatch.setenv("DIAGNOSTIC_PLATFORM_CAUSES", "true")
-    import importlib
-
-    import app.config as cfg
-
-    importlib.reload(cfg)
+    monkeypatch.setattr("app.config.DASHBOARD_DIAGNOSIS", True)
+    monkeypatch.setattr("app.config.DIAGNOSTIC_PLATFORM_CAUSES", True)
+    monkeypatch.setattr("app.config.DIAGNOSTIC_REASONING", "off")
 
 
 def test_scan_diagnosis_includes_platform(monkeypatch):

@@ -119,7 +119,7 @@ def test_egress_isolated():
 
 
 def test_html_traffic_posture_markers():
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     assert "renderTrafficPosture" in html
     assert "Traffic posture" in html
     assert "Namespace-wide" in html

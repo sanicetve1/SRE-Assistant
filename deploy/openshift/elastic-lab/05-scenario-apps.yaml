@@ -1,0 +1,297 @@
+# Three additional RCA demo apps. They share rca-demo-script and
+# rca-demo-vector-config with payments-api (03-demo-app.yaml).
+# Each app is pinned to one catalog scenario so the dashboard can
+# show four concurrent failures instead of switching one deployment.
+#
+#   ledger-api   → sql-timeout  (sql_timeout catalog + kube crash)
+#   catalog-api  → gc-thrash    (gc_thrash catalog + kube crash)
+#   worker-api   → crash        (app_crash catalog + kube crash)
+#   payments-api → oom via scenario.ps1 oom (java_oom + OOMKilled)
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rca-ledger-api
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: ledger-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ledger-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ledger-api
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-slim
+          command: ["python", "/opt/demo/app.py"]
+          env:
+            - name: APP_NAME
+              value: ledger-api
+            - name: SCENARIO
+              value: sql-timeout
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: script
+              mountPath: /opt/demo
+              readOnly: true
+            - name: logs
+              mountPath: /var/log/demo
+        - name: vector
+          image: timberio/vector:0.49.0-debian
+          args: ["--config", "/etc/vector/vector.yaml"]
+          env:
+            - name: VECTOR_ES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: username
+            - name: VECTOR_ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: password
+            - name: VECTOR_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log/demo
+              readOnly: true
+            - name: vector-config
+              mountPath: /etc/vector
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: rca-demo-script
+        - name: logs
+          emptyDir: {}
+        - name: vector-config
+          configMap:
+            name: rca-demo-vector-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger-api
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: ledger-api
+spec:
+  selector:
+    app.kubernetes.io/name: ledger-api
+  ports:
+    - name: app
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rca-catalog-api
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: catalog-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: catalog-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: catalog-api
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-slim
+          command: ["python", "/opt/demo/app.py"]
+          env:
+            - name: APP_NAME
+              value: catalog-api
+            - name: SCENARIO
+              value: gc-thrash
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: script
+              mountPath: /opt/demo
+              readOnly: true
+            - name: logs
+              mountPath: /var/log/demo
+        - name: vector
+          image: timberio/vector:0.49.0-debian
+          args: ["--config", "/etc/vector/vector.yaml"]
+          env:
+            - name: VECTOR_ES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: username
+            - name: VECTOR_ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: password
+            - name: VECTOR_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log/demo
+              readOnly: true
+            - name: vector-config
+              mountPath: /etc/vector
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: rca-demo-script
+        - name: logs
+          emptyDir: {}
+        - name: vector-config
+          configMap:
+            name: rca-demo-vector-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalog-api
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: catalog-api
+spec:
+  selector:
+    app.kubernetes.io/name: catalog-api
+  ports:
+    - name: app
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rca-worker-api
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: worker-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker-api
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-slim
+          command: ["python", "/opt/demo/app.py"]
+          env:
+            - name: APP_NAME
+              value: worker-api
+            - name: SCENARIO
+              value: crash
+          resources:
+            requests:
+              cpu: 25m
+              memory: 48Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - name: script
+              mountPath: /opt/demo
+              readOnly: true
+            - name: logs
+              mountPath: /var/log/demo
+        - name: vector
+          image: timberio/vector:0.49.0-debian
+          args: ["--config", "/etc/vector/vector.yaml"]
+          env:
+            - name: VECTOR_ES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: username
+            - name: VECTOR_ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: vector-es-auth
+                  key: password
+            - name: VECTOR_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log/demo
+              readOnly: true
+            - name: vector-config
+              mountPath: /etc/vector
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: rca-demo-script
+        - name: logs
+          emptyDir: {}
+        - name: vector-config
+          configMap:
+            name: rca-demo-vector-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-api
+  namespace: rca-demo
+  labels:
+    app.kubernetes.io/name: worker-api
+spec:
+  selector:
+    app.kubernetes.io/name: worker-api
+  ports:
+    - name: app
+      port: 8080
+      targetPort: 8080

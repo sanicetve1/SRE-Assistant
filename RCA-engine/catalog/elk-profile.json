@@ -1,0 +1,16 @@
+{
+  "timestamp_field": "@timestamp",
+  "message_fields": ["message"],
+  "namespace_field": "namespace.keyword",
+  "pod_field": "pod.keyword",
+  "app_field": "app.keyword",
+  "source_fields": [
+    "@timestamp",
+    "message",
+    "namespace",
+    "pod",
+    "app",
+    "container",
+    "stream"
+  ]
+}

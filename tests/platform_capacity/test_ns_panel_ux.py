@@ -75,7 +75,7 @@ def test_limitrange_structured_defaults():
 
 
 def test_html_ns_panel_no_resourcequota_chip_concat():
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     assert "renderNamespaceQuotas" in html
     assert "renderNamespaceLimitRanges" in html
     assert "ns-quota-card" in html
@@ -86,7 +86,7 @@ def test_html_ns_panel_no_resourcequota_chip_concat():
 
 
 def test_html_app_card_platform_uses_quota_cards():
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     assert "Workload platform" in html
     assert "renderAppQuotaShare" in html
     assert "share of project quota" in html

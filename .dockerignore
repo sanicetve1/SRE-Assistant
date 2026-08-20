@@ -12,3 +12,6 @@ __pycache__/
 phases/
 *.md
 .cursor/
+frontend/node_modules/
+frontend/tsconfig.tsbuildinfo
+.test-tmp/

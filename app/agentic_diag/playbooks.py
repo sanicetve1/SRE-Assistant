@@ -959,10 +959,56 @@ def _playbook_traffic_http_error(*, name: str, namespace: str, evidence: dict) -
         _s(
             "5",
             kind="verify",
-            title="Re-check endpoints and Route",
-            why="Confirm traffic path after fix",
-            command=f"oc get endpoints,route -n {namespace} -l app={name}",
-            expected="Ready addresses; Route admitted",
+            title="Re-check HTTP status via Route",
+            why="Confirm recovery after backend fix",
+            command=f"oc get route/{name} -n {namespace}",
+            expected="Route healthy; probe 2xx",
+        ),
+    ]
+
+
+def _playbook_ingress_platform_degraded(*, name: str, namespace: str, evidence: dict) -> list[RemediationStep]:
+    """Shared ingress/router platform — read-only triage; no app mutate."""
+    return [
+        _s(
+            "1",
+            kind="read",
+            title="Inspect ingress ClusterOperator",
+            why="Shared outages often start at the ingress operator",
+            command="oc get clusteroperator ingress",
+            expected="Available=True; Degraded=False",
+        ),
+        _s(
+            "2",
+            kind="read",
+            title="Inspect IngressControllers",
+            why="Shards may have unavailable router replicas",
+            command="oc get ingresscontroller -n openshift-ingress-operator -o wide",
+            expected="Available replicas match desired",
+        ),
+        _s(
+            "3",
+            kind="read",
+            title="Inspect router pods",
+            why="Not-Ready routers drop traffic for many Routes",
+            command="oc get pods -n openshift-ingress -o wide",
+            expected="Router pods Ready",
+        ),
+        _s(
+            "4",
+            kind="verify",
+            title="Confirm this app backends are Ready",
+            why="Rules out app-local failure when ingress is degraded",
+            command=f"oc get pods,endpoints -n {namespace} -l app={name}",
+            expected="App pods Ready; endpoints present",
+        ),
+        _s(
+            "5",
+            kind="advisory",
+            title="Pause or roll back router rollout if image/secret failed",
+            why="Failed router rollouts are a common shared-ingress root cause",
+            command="oc rollout history deployment -n openshift-ingress",
+            expected="Identify bad revision; plan rollback with platform team",
         ),
     ]
 
@@ -1305,6 +1351,7 @@ _PLAYBOOKS: dict[str, PlaybookFn] = {
     "pvc_pending": _playbook_pvc_pending,
     "pod_unschedulable": _playbook_pod_unschedulable,
     "traffic_http_error": _playbook_traffic_http_error,
+    "ingress_platform_degraded": _playbook_ingress_platform_degraded,
     "healthy": _playbook_healthy,
     # Tier-2 / platform
     "rollout_stuck": _playbook_rollout_stuck,

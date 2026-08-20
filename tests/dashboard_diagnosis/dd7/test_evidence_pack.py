@@ -59,3 +59,27 @@ def test_evidence_pack_gaps_when_diagnosis_missing():
     assert "diagnosis.root_cause missing" in pack["gaps"]
     assert "enrichment.rollout missing" in pack["gaps"]
     assert pack["failing_hops"]
+
+
+def test_evidence_pack_includes_change_digest():
+    pack = build_evidence_pack(
+        {
+            "app": "validate-crashloop",
+            "namespace": "sre-validate",
+            "overall_status": "fail",
+            "change_context": {
+                "image": "quay.io/demo/crash:broken",
+                "image_digest": "sha256:aabbccddeeff00112233445566778899",
+                "change_cause": "validate digest",
+                "last_rollout_at": "5m ago",
+                "recent_change": True,
+            },
+            "hops": [],
+            "diagnosis": {"root_cause": "crash_loop"},
+            "enrichment": {},
+        }
+    )
+    assert pack["change"]["image"] == "quay.io/demo/crash:broken"
+    assert pack["change"]["digest"].startswith("sha256:aabb")
+    assert pack["change"]["change_cause"] == "validate digest"
+    assert pack["change"]["recent_change"] is True

@@ -113,6 +113,15 @@ DASHBOARD_LLM_FALLBACK_MAX_APPS: int = int(
 
 # --- App card enrichment (AE1+): attach pod/app metrics + full OCP resource
 # inventory to each app card. Default off = report byte-identical to today. ---
+# SA1: attach image digest (from pod imageID) onto change_context.
+DASHBOARD_CHANGE_DIGEST: bool = _env(
+    "DASHBOARD_CHANGE_DIGEST", "true"
+).lower() in {"1", "true", "yes"}
+# SA1: What-changed block (RS previous image + scan-over-scan delta). Default on.
+DASHBOARD_WHAT_CHANGED: bool = _env(
+    "DASHBOARD_WHAT_CHANGED", "true"
+).lower() in {"1", "true", "yes"}
+
 APP_CARD_ENRICHMENT: bool = _env("APP_CARD_ENRICHMENT", "false").lower() in {
     "1",
     "true",
@@ -183,11 +192,56 @@ DASHBOARD_AGENTIC_LIVE_MCP_READS: bool = _env(
     "DASHBOARD_AGENTIC_LIVE_MCP_READS", "false"
 ).lower() in {"1", "true", "yes"}
 
+# --- Reasoning system (R0+): Fact→Finding→Contract scoring.
+# off = legacy scorers only (default, safe).
+# shadow = legacy result + log compare with reasoner.
+# on = use reasoner (symptom packs + contracts).
+DIAGNOSTIC_REASONING: str = _env("DIAGNOSTIC_REASONING", "off").strip().lower()
+
 # --- Platform diagnosis (PD0+): Tier-2 platform causes in the deterministic
 # engine. Requires ``DASHBOARD_DIAGNOSIS`` for scan-time wiring. Default off. ---
 DIAGNOSTIC_PLATFORM_CAUSES: bool = _env(
     "DIAGNOSTIC_PLATFORM_CAUSES", "false"
 ).lower() in {"1", "true", "yes"}
+
+# --- Ingress fault correlation (IG1+): shared ingress snapshot + blast radius.
+# Compact Healthy/Degraded indicator; when degraded correlates with app traffic
+# failures as cause ``ingress_platform_degraded``. Default off. ---
+DASHBOARD_INGRESS_CORRELATION: bool = _env(
+    "DASHBOARD_INGRESS_CORRELATION", "false"
+).lower() in {"1", "true", "yes"}
+
+# --- RCA engine (detect + bounded ELK). No demo reports. ---
+RCA_DETECT_ENABLED: bool = _env("RCA_DETECT_ENABLED", "true").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+RCA_DB_PATH: str = _env("RCA_DB_PATH", "./data/rca.db")
+RCA_INCIDENTS_MAX_PER_APP: int = int(_env("RCA_INCIDENTS_MAX_PER_APP", "3"))
+RCA_WINDOW_BEFORE_SEC: int = int(_env("RCA_WINDOW_BEFORE_SEC", "300"))
+RCA_WINDOW_AFTER_SEC: int = int(_env("RCA_WINDOW_AFTER_SEC", "60"))
+RCA_MAX_WINDOW_SEC: int = int(_env("RCA_MAX_WINDOW_SEC", "7200"))
+RCA_MAX_HITS: int = int(_env("RCA_MAX_HITS", "300"))
+RCA_ELK_TIMEOUT_SEC: float = float(_env("RCA_ELK_TIMEOUT_SEC", "10"))
+RCA_PATTERNS_PATH: str = _env(
+    "RCA_PATTERNS_PATH", "RCA-engine/catalog/patterns.yaml"
+)
+RCA_ELK_PROFILE_PATH: str = _env(
+    "RCA_ELK_PROFILE_PATH", "RCA-engine/catalog/elk-profile.json"
+)
+ELK_URL: str = _env("ELK_URL", "")
+ELK_API_KEY: str = _env("ELK_API_KEY", "")
+ELK_USERNAME: str = _env("ELK_USERNAME", "")
+ELK_PASSWORD: str = _env("ELK_PASSWORD", "")
+ELK_INDEX_DEFAULT: str = _env("ELK_INDEX_DEFAULT", "app-logs-*")
+ELK_INDEX_ALLOWLIST: str = _env("ELK_INDEX_ALLOWLIST", "app-logs-*")
+ELK_VERIFY_SSL: bool = _env("ELK_VERIFY_SSL", "true").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+ELK_KIBANA_URL: str = _env("ELK_KIBANA_URL", "")
 
 
 def llm_configured() -> bool:

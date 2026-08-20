@@ -8,7 +8,7 @@ from app.web.server import app
 
 
 def test_served_html_details_drawer_hooks():  # TC-AE7-01/02
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     for marker in (
         "renderDetailsDrawer",
         "details-drawer",
@@ -24,7 +24,7 @@ def test_served_html_details_drawer_hooks():  # TC-AE7-01/02
 
 
 def test_details_toggle_handler():  # TC-AE7-03
-    html = TestClient(app).get("/").text
+    html = TestClient(app).get("/legacy").text
     assert "data-details-toggle" in html
     assert "details-drawer-head" in html
     assert "expandedDetailsDrawers" in html

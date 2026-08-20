@@ -57,6 +57,12 @@ class AppFlowReport(BaseModel):
     enrichment: AppEnrichment | None = None
     # AD0+: optional background deep diagnosis for failed apps.
     agentic_diag: AgenticDiagResult | None = None
+    # RCA: recent kube-driven restarts/replacements (survives green hops).
+    rca_pending_count: int = 0
+    rca_latest_reason: str | None = None
+    rca_latest_at: str | None = None
+    rca_latest_old_pod: str | None = None
+    rca_latest_new_pod: str | None = None
 
 
 class NamespaceCapacity(BaseModel):
@@ -95,6 +101,29 @@ class NamespaceRootCauseBanner(BaseModel):
     affected_app_names: list[str] = Field(default_factory=list)
 
 
+class IngressPlatformSummary(BaseModel):
+    """IG1 — shared ingress / router correlation snapshot (not an inventory)."""
+
+    status: Literal["healthy", "degraded", "unknown", "unavailable"] = "unknown"
+    controllers: int = 0
+    controllers_available: int = 0
+    router_pods: int = 0
+    router_pods_ready: int = 0
+    admitted_routes: int = 0
+    rejected_routes: int = 0
+    operator_degraded: bool = False
+    operator_progressing: bool = False
+    operator_detail: str | None = None
+    evidence: list[str] = Field(default_factory=list)
+    likely_cause: str | None = None
+    recommended_actions: list[str] = Field(default_factory=list)
+    affected_apps: int = 0
+    affected_namespaces: int = 0
+    affected_routes: int = 0
+    access_state: AccessState = "ok"
+    detail: str | None = None
+
+
 class AppFlowsReport(BaseModel):
     generated_at: str
     connection_mode: str
@@ -103,6 +132,7 @@ class AppFlowsReport(BaseModel):
     namespace_platform: list[NamespacePlatformSummary] = Field(default_factory=list)
     cluster_capacity: NamespaceCapacity | None = None
     namespace_banners: list[NamespaceRootCauseBanner] = Field(default_factory=list)
+    ingress_platform: IngressPlatformSummary | None = None
 
 
 class AppListItem(BaseModel):
@@ -121,6 +151,9 @@ class AppListItem(BaseModel):
     recent_change: bool = False
     quota_cpu_pct: float | None = None
     quota_mem_pct: float | None = None
+    rca_pending_count: int = 0
+    rca_latest_reason: str | None = None
+    rca_latest_at: str | None = None
 
 
 class AppFlowsSummaryReport(BaseModel):
@@ -133,3 +166,4 @@ class AppFlowsSummaryReport(BaseModel):
     namespace_platform: list[NamespacePlatformSummary] = Field(default_factory=list)
     cluster_capacity: NamespaceCapacity | None = None
     namespace_banners: list[NamespaceRootCauseBanner] = Field(default_factory=list)
+    ingress_platform: IngressPlatformSummary | None = None

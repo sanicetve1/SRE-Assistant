@@ -180,3 +180,52 @@ def test_runtime_endpoints(monkeypatch):
     flows2 = client.get(f"/api/apps/flows?namespace={NS}&view=summary")
     assert flows2.status_code == 200
     assert flows2.json().get("_cache", {}).get("cache_hit") is True
+
+
+def test_filter_report_to_namespace_drops_other_ns_apps():
+    from app.runtime.service import filter_report_to_namespace
+
+    report = {
+        "apps": [
+            {"app": "a", "namespace": "ns-a", "overall_status": "pass"},
+            {"app": "b", "namespace": "ns-b", "overall_status": "fail"},
+            {"app": "c", "namespace": "ns-a", "overall_status": "warn"},
+        ],
+        "summary": {"pass": 1, "fail": 1, "warn": 1},
+        "namespace_platform": [
+            {"namespace": "ns-a", "pod_count": 2},
+            {"namespace": "ns-b", "pod_count": 1},
+        ],
+        "namespace_banners": [
+            {"namespace": "ns-b", "message": "quota"},
+        ],
+    }
+    filtered = filter_report_to_namespace(report, "ns-a")
+    assert [a["app"] for a in filtered["apps"]] == ["a", "c"]
+    assert filtered["summary"] == {"pass": 1, "warn": 1}
+    assert filtered["namespace_platform"] == [{"namespace": "ns-a", "pod_count": 2}]
+    assert filtered["namespace_banners"] == []
+
+
+def test_api_namespace_query_never_returns_other_ns(monkeypatch):
+    """Stale multi-ns cache must not leak apps when ?namespace= is set."""
+    monkeypatch.setattr("app.config.ENABLE_CACHE_FIRST_RUNTIME", True)
+    monkeypatch.setattr("app.config.DASHBOARD_SCAN_INTERVAL_SEC", 60)
+    monkeypatch.setattr("app.config.DASHBOARD_AGENTIC_DIAG", False)
+
+    mixed = {
+        "generated_at": "2026-01-01T00:00:00Z",
+        "connection_mode": "external",
+        "apps": [
+            {"app": "keep", "namespace": NS, "overall_status": "pass", "hops": []},
+            {"app": "leak", "namespace": "other-ns", "overall_status": "fail", "hops": []},
+        ],
+        "summary": {"pass": 1, "fail": 1},
+    }
+    cache.store(namespace=NS, app_filter="all", probe=None, report=mixed, variant="full")
+
+    client = TestClient(srv.app)
+    body = client.get(f"/api/apps/flows?namespace={NS}&filter=all").json()
+    assert all(a["namespace"] == NS for a in body["apps"])
+    assert [a["app"] for a in body["apps"]] == ["keep"]
+    assert body["summary"] == {"pass": 1}

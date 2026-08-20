@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sre-validate
+resources:
+  - 00-quota-limitrange.yaml
+  - 01-metrics-probe.yaml
+  - 02-validate-crashloop.yaml
+commonLabels:
+  app.kubernetes.io/part-of: sno-enrichment-validation
+  demo.ocp-agent.io/suite: sno-enrichment-validation

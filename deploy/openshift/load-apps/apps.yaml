@@ -1,0 +1,245 @@
+# Tiny load apps for RCA / ELK (minimal CPU/memory).
+#
+#   oc apply -f deploy/openshift/load-apps/
+#   oc -n rca-demo get pods -w
+#
+# mem-leak: healthy ~5 min, then grows RAM until kube OOMKills (limit 80Mi).
+# cpu-spike: stays Running; after ~5 min burns CPU ~90s (throttled at 250m), then idle.
+#
+# Add rca-demo to WATCH_NAMESPACES if you want them on the SRE dashboard.
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rca-demo
+  labels:
+    rca-log-collection: enabled
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: load-apps-scripts
+  namespace: rca-demo
+data:
+  mem_leak.py: |
+    import json
+    import os
+    import threading
+    import time
+    from datetime import datetime, timezone
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    DELAY = int(os.getenv("DELAY_SEC", "300"))
+    CHUNK = int(os.getenv("CHUNK_BYTES", str(1024 * 1024)))
+    INTERVAL = float(os.getenv("ALLOC_INTERVAL_SEC", "3"))
+    PORT = int(os.getenv("PORT", "8080"))
+    held = []
+
+    def log(level, msg, extra=None):
+        rec = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": level,
+            "service": "mem-leak",
+            "message": msg,
+        }
+        if extra:
+            rec.update(extra)
+        print(json.dumps(rec), flush=True)
+
+    class Health(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+        def log_message(self, *_args):
+            return
+
+    threading.Thread(target=lambda: HTTPServer(("0.0.0.0", PORT), Health).serve_forever(), daemon=True).start()
+    log("INFO", "mem-leak started; will grow memory after delay", {"delay_sec": DELAY})
+    time.sleep(DELAY)
+    log("WARN", "starting slow memory growth")
+    n = 0
+    while True:
+        held.append(bytearray(CHUNK))
+        n += 1
+        log("INFO", "allocated chunk", {"chunks": n, "approx_mi": n * CHUNK // (1024 * 1024)})
+        time.sleep(INTERVAL)
+
+  cpu_spike.py: |
+    import json
+    import os
+    import threading
+    import time
+    from datetime import datetime, timezone
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    DELAY = int(os.getenv("DELAY_SEC", "300"))
+    SPIKE = float(os.getenv("SPIKE_SEC", "90"))
+    PORT = int(os.getenv("PORT", "8080"))
+
+    def log(level, msg, extra=None):
+        rec = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "level": level,
+            "service": "cpu-spike",
+            "message": msg,
+        }
+        if extra:
+            rec.update(extra)
+        print(json.dumps(rec), flush=True)
+
+    class Health(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+        def log_message(self, *_args):
+            return
+
+    def burn(seconds):
+        end = time.time() + seconds
+        x = 0
+        while time.time() < end:
+            x = (x * 3 + 7) % 1000003
+
+    threading.Thread(target=lambda: HTTPServer(("0.0.0.0", PORT), Health).serve_forever(), daemon=True).start()
+    log("INFO", "cpu-spike started; idle until delay", {"delay_sec": DELAY})
+    time.sleep(DELAY)
+    log("WARN", "cpu spike begin", {"spike_sec": SPIKE})
+    burn(SPIKE)
+    log("INFO", "cpu spike ended; back to idle")
+    while True:
+        time.sleep(30)
+        log("INFO", "healthy idle")
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mem-leak
+  namespace: rca-demo
+  labels:
+    app: mem-leak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mem-leak
+  template:
+    metadata:
+      labels:
+        app: mem-leak
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-slim
+          command: ["python", "/opt/app/mem_leak.py"]
+          ports:
+            - containerPort: 8080
+          env:
+            - name: DELAY_SEC
+              value: "300"
+            - name: CHUNK_BYTES
+              value: "1048576"
+            - name: ALLOC_INTERVAL_SEC
+              value: "3"
+          resources:
+            requests:
+              cpu: 15m
+              memory: 48Mi
+            limits:
+              cpu: 50m
+              memory: 80Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: scripts
+              mountPath: /opt/app
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: load-apps-scripts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mem-leak
+  namespace: rca-demo
+  labels:
+    app: mem-leak
+spec:
+  selector:
+    app: mem-leak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cpu-spike
+  namespace: rca-demo
+  labels:
+    app: cpu-spike
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cpu-spike
+  template:
+    metadata:
+      labels:
+        app: cpu-spike
+    spec:
+      containers:
+        - name: app
+          image: python:3.12-slim
+          command: ["python", "/opt/app/cpu_spike.py"]
+          ports:
+            - containerPort: 8080
+          env:
+            - name: DELAY_SEC
+              value: "300"
+            - name: SPIKE_SEC
+              value: "90"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 48Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          volumeMounts:
+            - name: scripts
+              mountPath: /opt/app
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: load-apps-scripts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cpu-spike
+  namespace: rca-demo
+  labels:
+    app: cpu-spike
+spec:
+  selector:
+    app: cpu-spike
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

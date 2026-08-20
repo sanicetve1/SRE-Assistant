@@ -1,6 +1,8 @@
-"""Diagnostic engine facade — diagnose(snapshot) → Diagnosis (D02)."""
+"""Diagnostic engine facade — diagnose(snapshot) → Diagnosis (D02 + R2)."""
 
 from __future__ import annotations
+
+import logging
 
 from app.diagnostic.planner import plan_next_probe
 from app.diagnostic.scorer import (
@@ -13,12 +15,117 @@ from app.diagnostic.scorer import (
 from app.diagnostic.types import Diagnosis, InvestigationSnapshot
 from app.diagnostic.walker import first_active_hop
 
+logger = logging.getLogger(__name__)
+
+
+def _reasoning_mode() -> str:
+    from app import config as app_config
+
+    mode = str(getattr(app_config, "DIAGNOSTIC_REASONING", "off") or "off").lower()
+    if mode in {"off", "shadow", "on"}:
+        return mode
+    return "off"
+
 
 def diagnose(snapshot: InvestigationSnapshot) -> Diagnosis:
     """Deterministic root-cause assessment from a normalized snapshot.
 
     No MCP/LLM calls — pure function for fixtures and later graph wiring.
+    When ``DIAGNOSTIC_REASONING=on``, prefer the Fact→Finding→Contract path when
+    it reaches a supported verdict; otherwise fall back to legacy scorers so
+    causes without contracts keep working.
+    When ``shadow``, returns legacy but logs divergences.
     """
+    mode = _reasoning_mode()
+    legacy = _diagnose_legacy(snapshot)
+
+    if mode == "off":
+        return legacy
+
+    try:
+        from app.diagnostic.reasoning.engine import reason, reason_shadow_compare
+
+        reasoned = reason(snapshot)
+    except Exception:
+        logger.exception("reasoning engine failed; using legacy diagnose")
+        return legacy
+
+    if mode == "shadow":
+        reason_shadow_compare(snapshot, legacy)
+        return legacy
+
+    # mode == on — hybrid
+    if _prefer_reasoned(reasoned, legacy):
+        return reasoned
+
+    # Legacy wins: still attach reasoning breadcrumbs for UI/debug
+    return _merge_reasoning_breadcrumbs(legacy, reasoned)
+
+
+def _prefer_reasoned(reasoned: Diagnosis, legacy: Diagnosis) -> bool:
+    """Use reasoner when it has a real supported declare/compete/probe."""
+    if not reasoned.reasoning_engine:
+        return False
+    if reasoned.status == "needs_probe" and reasoned.next_probe is not None:
+        return True
+    if reasoned.status != "complete" or not reasoned.root_cause:
+        return False
+    if reasoned.root_cause == "healthy":
+        return legacy.root_cause == "healthy" or legacy.root_cause is None
+    # Require at least one supporting finding/evidence so empty contracts don't steal
+    if reasoned.supporting_evidence or (
+        reasoned.findings and reasoned.confidence >= complete_threshold()
+    ):
+        # If legacy knows a cause the reasoner has no contract for, keep legacy
+        if (
+            legacy.status == "complete"
+            and legacy.root_cause
+            and legacy.root_cause != reasoned.root_cause
+            and legacy.root_cause not in _CONTRACTED_CAUSES
+            and legacy.confidence >= complete_threshold()
+        ):
+            return False
+        return True
+    return False
+
+
+_CONTRACTED_CAUSES = frozenset(
+    {
+        "route_missing",
+        "route_not_admitted",
+        "selector_mismatch",
+        "port_mismatch",
+        "scaled_to_zero",
+        "no_pods",
+        "pod_unschedulable",
+        "resource_quota_exceeded",
+        "image_pull",
+        "crash_loop",
+        "oom_killed",
+        "config_key_missing",
+        "readiness_failing",
+        "traffic_http_error",
+        "network_policy_blocked",
+        "rollout_stuck",
+        "healthy",
+    }
+)
+
+
+def _merge_reasoning_breadcrumbs(legacy: Diagnosis, reasoned: Diagnosis) -> Diagnosis:
+    return legacy.model_copy(
+        update={
+            "symptom_family": reasoned.symptom_family,
+            "findings": reasoned.findings,
+            "hypothesis_scores": reasoned.hypothesis_scores,
+            "unresolved_questions": list(reasoned.unresolved_questions)
+            + ([f"reasoner_suggested={reasoned.root_cause}"] if reasoned.root_cause else []),
+            "reasoning_engine": False,
+        }
+    )
+
+
+def _diagnose_legacy(snapshot: InvestigationSnapshot) -> Diagnosis:
     threshold = complete_threshold()
     base = Diagnosis(
         app=snapshot.app,

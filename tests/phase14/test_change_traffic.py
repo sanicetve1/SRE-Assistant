@@ -211,6 +211,12 @@ def test_change_context_handles_k8s_datetime_timestamps(ocp_env):
 
 def test_apps_flows_api_filter_all_returns_200(monkeypatch, ocp_env):
     """Regression: /api/apps/flows?filter=all must not 500 on datetime timestamps."""
+    from app.scanner import app_flows_cache
+
+    app_flows_cache.clear()
+    monkeypatch.setattr("app.config.ENABLE_CACHE_FIRST_RUNTIME", False)
+    monkeypatch.setattr("app.config.DASHBOARD_SCAN_INTERVAL_SEC", 0)
+    monkeypatch.setattr("app.config.DASHBOARD_AGENTIC_DIAG", False)
     ts = datetime.now(timezone.utc) - timedelta(minutes=30)
     monkeypatch.setattr(
         "app.web.server.AppFlowScanner",
@@ -239,7 +245,7 @@ def test_apps_flows_api_filter_all_returns_200(monkeypatch, ocp_env):
 
     from app.web.server import app as fastapi_app
 
-    res = TestClient(fastapi_app).get("/api/apps/flows?filter=all")
+    res = TestClient(fastapi_app).get("/api/apps/flows?filter=all&refresh=true")
     assert res.status_code == 200
     assert any(a["app"] == "flow-healthy" for a in res.json()["apps"])
 

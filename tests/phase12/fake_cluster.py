@@ -178,6 +178,9 @@ class FakeClusterClient:
         role_bindings: list[dict] | None = None,
         pod_logs: dict[str, str] | None = None,
         deny_pod_logs: bool = False,
+        cluster_operators: list[dict] | None = None,
+        ingress_controllers: list[dict] | None = None,
+        deny_ingress_controllers: bool = False,
     ) -> None:
         self.deny_operators = deny_operators
         self.deny_nodes = deny_nodes
@@ -186,6 +189,9 @@ class FakeClusterClient:
         self.pod_metrics = pod_metrics if pod_metrics is not None else []
         self.deny_metrics = deny_metrics
         self.no_metrics = no_metrics
+        self.deny_ingress_controllers = deny_ingress_controllers
+        self.cluster_operators = cluster_operators
+        self.ingress_controllers = ingress_controllers if ingress_controllers is not None else []
         self.config_maps = config_maps if config_maps is not None else []
         self.secrets = secrets if secrets is not None else []
         self.pvcs = pvcs if pvcs is not None else []
@@ -223,12 +229,19 @@ class FakeClusterClient:
     def list_cluster_operators(self) -> list[dict]:
         if self.deny_operators:
             raise AccessDeniedError("clusteroperators forbidden")
+        if self.cluster_operators is not None:
+            return list(self.cluster_operators)
         return [
             {
                 "metadata": {"name": "console"},
                 "status": {"conditions": [{"type": "Degraded", "status": "False"}]},
             }
         ]
+
+    def list_ingress_controllers(self) -> list[dict]:
+        if self.deny_ingress_controllers:
+            raise AccessDeniedError("ingresscontrollers forbidden")
+        return list(self.ingress_controllers)
 
     def list_nodes(self) -> list[dict]:
         if self.deny_nodes:

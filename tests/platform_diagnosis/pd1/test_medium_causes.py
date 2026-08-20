@@ -15,12 +15,10 @@ FIXTURES = Path(__file__).resolve().parent.parent.parent / "diagnostic" / "fixtu
 
 @pytest.fixture(autouse=True)
 def enable_platform_causes(monkeypatch):
+    # setattr (not reload): reload re-reads .env and can re-enable the reasoner.
     monkeypatch.setenv("DIAGNOSTIC_PLATFORM_CAUSES", "true")
-    import importlib
-
-    import app.config as cfg
-
-    importlib.reload(cfg)
+    monkeypatch.setattr("app.config.DIAGNOSTIC_PLATFORM_CAUSES", True)
+    monkeypatch.setattr("app.config.DIAGNOSTIC_REASONING", "off")
 
 
 def _load(name: str) -> InvestigationSnapshot:

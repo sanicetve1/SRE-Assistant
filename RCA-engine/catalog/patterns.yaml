@@ -1,0 +1,21 @@
+# Known-error catalog (US-05). Engine matches these against the ELK window.
+
+- id: java_oom
+  title: Java OutOfMemoryError
+  severity: high
+  match: "OutOfMemoryError|java.lang.OutOfMemoryError"
+
+- id: sql_timeout
+  title: Slow / timed-out DB call
+  severity: medium
+  match: "SQLTimeout|query timeout|JDBCException"
+
+- id: gc_thrash
+  title: GC pressure
+  severity: medium
+  match: "Full GC|GC overhead"
+
+- id: app_crash
+  title: Application crash
+  severity: high
+  match: "RuntimeException|simulated .* crash"

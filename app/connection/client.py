@@ -58,6 +58,19 @@ class OCPClient:
         except ApiException as exc:
             raise _map_api_exception(exc) from exc
 
+    def list_ingress_controllers(self) -> list[dict[str, Any]]:
+        """List OpenShift IngressController objects (operator.openshift.io)."""
+        try:
+            result = self._custom.list_namespaced_custom_object(
+                group="operator.openshift.io",
+                version="v1",
+                namespace="openshift-ingress-operator",
+                plural="ingresscontrollers",
+            )
+            return list(result.get("items", []))
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
     def list_nodes(self) -> list[dict[str, Any]]:
         try:
             result = self._core.list_node()
@@ -134,6 +147,13 @@ class OCPClient:
     def list_statefulsets(self, namespace: str) -> list[dict[str, Any]]:
         try:
             result = self._apps.list_namespaced_stateful_set(namespace=namespace)
+            return [_obj_to_dict(item) for item in result.items]
+        except ApiException as exc:
+            raise _map_api_exception(exc) from exc
+
+    def list_replica_sets(self, namespace: str) -> list[dict[str, Any]]:
+        try:
+            result = self._apps.list_namespaced_replica_set(namespace=namespace)
             return [_obj_to_dict(item) for item in result.items]
         except ApiException as exc:
             raise _map_api_exception(exc) from exc

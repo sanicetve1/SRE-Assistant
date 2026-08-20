@@ -60,6 +60,9 @@ def project_app_list_item(app: dict[str, Any]) -> dict[str, Any]:
         recent_change=recent,
         quota_cpu_pct=quota_cpu,
         quota_mem_pct=quota_mem,
+        rca_pending_count=int(app.get("rca_pending_count") or 0),
+        rca_latest_reason=app.get("rca_latest_reason"),
+        rca_latest_at=app.get("rca_latest_at"),
     )
     return item.model_dump()
 
@@ -79,6 +82,7 @@ def project_summary_report(report: dict[str, Any]) -> dict[str, Any]:
         namespace_platform=report.get("namespace_platform") or [],
         cluster_capacity=report.get("cluster_capacity"),
         namespace_banners=report.get("namespace_banners") or [],
+        ingress_platform=report.get("ingress_platform"),
     )
     out = summary.model_dump()
     if "_cache" in report:

@@ -193,6 +193,48 @@ def _score_image_pull_secret_missing(snapshot: InvestigationSnapshot) -> float:
     return 0.0
 
 
+def _score_ingress_platform_degraded(snapshot: InvestigationSnapshot) -> float:
+    """IG3 — shared ingress/router degradation with healthy app pods."""
+    plat = _platform(snapshot)
+    if not plat or not plat.ingress_degraded:
+        return 0.0
+    if not _connectivity_degraded(snapshot):
+        return 0.0
+    if not _pods_look_healthy(snapshot):
+        return -1.0
+    # Prefer when traffic/route fails while backends look fine.
+    traffic_or_route = any(
+        h.hop in {"traffic", "route"} and h.status in {"fail", "warn"}
+        for h in snapshot.hops
+    )
+    if traffic_or_route:
+        return 0.93
+    return 0.82
+
+
+def _actions_ingress_platform(snapshot: InvestigationSnapshot) -> list[OperatorAction]:
+    return [
+        OperatorAction(
+            action="Inspect ingress ClusterOperator",
+            command="oc get clusteroperator ingress -o yaml",
+            reason="confirm operator Degraded/Available conditions",
+            risk="read-only",
+        ),
+        OperatorAction(
+            action="Inspect IngressControllers",
+            command="oc get ingresscontroller -n openshift-ingress-operator -o wide",
+            reason="check shard availability and desired vs available replicas",
+            risk="read-only",
+        ),
+        OperatorAction(
+            action="Inspect router pods",
+            command="oc get pods -n openshift-ingress -o wide",
+            reason="identify not-Ready router pods and recent restarts",
+            risk="read-only",
+        ),
+    ]
+
+
 def _actions_pull_secret(snapshot: InvestigationSnapshot) -> list[OperatorAction]:
     return [
         OperatorAction(
@@ -225,6 +267,7 @@ CAUSE_SCORES: dict[CauseId, ScoreFn] = {
     "route_tls_misconfigured": _score_route_tls_misconfigured,
     "service_account_forbidden": _score_service_account_forbidden,
     "image_pull_secret_missing": _score_image_pull_secret_missing,
+    "ingress_platform_degraded": _score_ingress_platform_degraded,
 }
 
 CAUSE_ACTIONS: dict[CauseId, ActionsFn] = {
@@ -253,6 +296,7 @@ CAUSE_ACTIONS: dict[CauseId, ActionsFn] = {
         s, "verify ServiceAccount RoleBindings and SCC permissions"
     ),
     "image_pull_secret_missing": _actions_pull_secret,
+    "ingress_platform_degraded": _actions_ingress_platform,
 }
 
 CAUSE_PRIORITY: tuple[CauseId, ...] = (
@@ -261,6 +305,7 @@ CAUSE_PRIORITY: tuple[CauseId, ...] = (
     "config_key_missing",
     "resource_quota_exceeded",
     "pvc_pending",
+    "ingress_platform_degraded",
     "rollout_stuck",
     "network_policy_blocked",
     "route_tls_misconfigured",
@@ -331,5 +376,12 @@ TIER2_ENTRIES: tuple[CauseEntry, ...] = (
         severity="high",
         version=2,
         description="Private registry pull secret missing or invalid",
+    ),
+    CauseEntry(
+        id="ingress_platform_degraded",
+        hop="traffic",
+        severity="high",
+        version=2,
+        description="Shared OpenShift ingress/router platform degraded",
     ),
 )

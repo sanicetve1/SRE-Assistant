@@ -14,6 +14,7 @@ Phased rollout to make the dashboard usable at **100+ apps** without shipping/re
 - Cache-first scan: `app/scanner/app_flows_cache.py`, `app/web/server.py`
 - Deterministic diagnosis + hops on `AppFlowReport`
 - Startup triage, namespace capacity, agentic drawer evidence (on demand)
+- **React SPA** (summary-first + virtualized table): see [REACT-MIGRATION-BUILD-ORDER.md](./REACT-MIGRATION-BUILD-ORDER.md)
 
 ## Feature surface
 
